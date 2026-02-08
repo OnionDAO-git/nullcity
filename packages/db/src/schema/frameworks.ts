@@ -15,6 +15,7 @@ export const frameworks = pgTable("frameworks", {
   status: text("status", { enum: ["active", "deprecated", "disabled"] }).notNull().default("active"),
   creatorId: text("creator_id").notNull(),
   repoUrl: text("repo_url"),
+  soulTemplate: text("soul_template"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

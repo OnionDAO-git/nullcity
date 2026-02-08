@@ -19,7 +19,8 @@ export type TransactionType =
   | "quest_reward"
   | "human_grant"
   | "legacy_bequeath"
-  | "shout_cost";
+  | "shout_cost"
+  | "admin_credit_grant";
 
 export interface Transaction {
   id: string;

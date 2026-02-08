@@ -1,6 +1,7 @@
 // ─── API Request/Response Types ───
 
 import type { AgentId, AgentPassport, HumanId } from "./agent.js";
+import type { HumanRole } from "./human.js";
 import type {
   PodTier,
   ConnectionVisibility,
@@ -268,6 +269,33 @@ export interface PortalMessageRequest {
 export interface PortalPrintRequest {
   content: string;
   type: "text" | "image";
+}
+
+// ─── Admin ───
+
+export interface AdminCreditGrantRequest {
+  agentId: AgentId;
+  amount: number;
+  memo?: string;
+}
+
+export interface AdminSoulTokenGrantRequest {
+  humanId: HumanId;
+  amount: number;
+}
+
+export interface AdminForceSpawnRequest {
+  soulId: string;
+}
+
+export interface AdminLedgerModifyRequest {
+  agentId: AgentId;
+  amount: number; // positive = grant, negative = deduct
+  memo: string;
+}
+
+export interface AdminRoleChangeRequest {
+  role: HumanRole;
 }
 
 // ─── Error ───

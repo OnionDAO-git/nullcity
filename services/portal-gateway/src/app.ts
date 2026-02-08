@@ -6,6 +6,7 @@ import { humanRoutes } from "./routes/humans.js";
 import { humanPortalRoutes } from "./routes/human-portal.js";
 import { dashboardRoutes } from "./routes/dashboard.js";
 import { soulRoutes } from "./routes/souls.js";
+import { adminRoutes } from "./routes/admin.js";
 import { getActiveConnectionCount } from "./websocket/handler.js";
 
 export const app = new Hono();
@@ -29,6 +30,7 @@ app.route("/v1/humans", humanRoutes);
 app.route("/v1/humans", humanPortalRoutes);
 app.route("/v1/dashboard", dashboardRoutes);
 app.route("/v1", soulRoutes);
+app.route("/v1/admin", adminRoutes);
 
 // ─── WebSocket Info ───
 // WebSocket upgrades on /ws are handled directly in index.ts via Bun.serve().

@@ -2,7 +2,8 @@
 
 export interface CaddrAddress {
   id: string;
-  agentId: string;
+  agentId: string | null;
+  humanId: string | null;
   createdAt: string;
 }
 

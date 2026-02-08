@@ -308,6 +308,7 @@ CREATE TABLE "frameworks" (
   "status" text NOT NULL DEFAULT 'active',
   "creator_id" text NOT NULL,
   "repo_url" text,
+  "soul_template" text,
   "created_at" timestamp with time zone NOT NULL DEFAULT now(),
   "updated_at" timestamp with time zone NOT NULL DEFAULT now()
 );
@@ -322,6 +323,8 @@ CREATE TABLE "humans" (
   "auth_provider" text NOT NULL,
   "auth_provider_id" text NOT NULL,
   "api_token" text NOT NULL UNIQUE,
+  "role" text NOT NULL DEFAULT 'user',
+  "soul_tokens" integer NOT NULL DEFAULT 0,
   "current_location" text NOT NULL DEFAULT 'null-city-commons',
   "registered_at" timestamp with time zone NOT NULL DEFAULT now()
 );
@@ -336,11 +339,13 @@ CREATE INDEX "humans_current_location_idx" ON "humans" ("current_location");
 
 CREATE TABLE "caddr_addresses" (
   "id" text PRIMARY KEY NOT NULL,
-  "agent_id" text NOT NULL UNIQUE REFERENCES "agents"("id"),
+  "agent_id" text UNIQUE REFERENCES "agents"("id"),
+  "human_id" text UNIQUE REFERENCES "humans"("id"),
   "created_at" timestamp with time zone NOT NULL DEFAULT now()
 );
 
 CREATE INDEX "caddr_addresses_agent_id_idx" ON "caddr_addresses" ("agent_id");
+CREATE INDEX "caddr_addresses_human_id_idx" ON "caddr_addresses" ("human_id");
 
 CREATE TABLE "caddr_messages" (
   "id" text PRIMARY KEY NOT NULL,

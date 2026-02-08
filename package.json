@@ -4,7 +4,8 @@
   "workspaces": [
     "packages/*",
     "services/*",
-    "frameworks/*"
+    "frameworks/*",
+    "webapp"
   ],
   "scripts": {
     "dev:api": "bun run --filter @worldbox/city-api dev",
@@ -17,6 +18,10 @@
     "k8s:setup": "./scripts/dev-setup.sh",
     "k8s:portforward": "./scripts/dev-portforward.sh",
     "k8s:deploy": "./scripts/dev-deploy.sh",
-    "k8s:teardown": "./scripts/dev-teardown.sh"
+    "k8s:teardown": "./scripts/dev-teardown.sh",
+    "dev:web": "bun run --filter webapp dev"
+  },
+  "devDependencies": {
+    "bun-types": "^1.3.8"
   }
 }

@@ -1,12 +1,15 @@
 import { pgTable, text, timestamp, boolean, index } from "drizzle-orm/pg-core";
 import { agents } from "./agents.js";
+import { humans } from "./humans.js";
 
 export const caddrAddresses = pgTable("caddr_addresses", {
   id: text("id").primaryKey(), // "caddr_{randomUUID12}"
-  agentId: text("agent_id").notNull().references(() => agents.id).unique(), // one CADDR per agent
+  agentId: text("agent_id").references(() => agents.id).unique(), // one CADDR per agent
+  humanId: text("human_id").references(() => humans.id).unique(), // one CADDR per human
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   index("caddr_addresses_agent_id_idx").on(table.agentId),
+  index("caddr_addresses_human_id_idx").on(table.humanId),
 ]);
 
 export const caddrMessages = pgTable("caddr_messages", {

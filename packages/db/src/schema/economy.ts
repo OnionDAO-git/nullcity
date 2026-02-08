@@ -23,6 +23,7 @@ export const transactions = pgTable("transactions", {
       "human_grant",
       "legacy_bequeath",
       "shout_cost",
+      "admin_credit_grant",
     ],
   }).notNull(),
   fromId: text("from_id").notNull(), // agent ID, "system", or human ID

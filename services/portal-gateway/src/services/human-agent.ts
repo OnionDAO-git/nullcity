@@ -16,6 +16,8 @@ export interface HumanProfile {
   authProvider: string;
   authProviderId: string;
   apiToken: string;
+  role: "user" | "moderator" | "admin";
+  soulTokens: number;
   currentLocation: string;
   registeredAt: string;
 }
@@ -46,6 +48,8 @@ export async function registerHuman(registration: HumanRegistration): Promise<Hu
       authProvider: existing.authProvider,
       authProviderId: existing.authProviderId,
       apiToken: existing.apiToken,
+      role: existing.role as "user" | "moderator" | "admin",
+      soulTokens: existing.soulTokens,
       currentLocation: existing.currentLocation,
       registeredAt: existing.registeredAt.toISOString(),
     };
@@ -73,6 +77,8 @@ export async function registerHuman(registration: HumanRegistration): Promise<Hu
     authProvider: inserted.authProvider,
     authProviderId: inserted.authProviderId,
     apiToken: inserted.apiToken,
+    role: inserted.role as "user" | "moderator" | "admin",
+    soulTokens: inserted.soulTokens,
     currentLocation: inserted.currentLocation,
     registeredAt: inserted.registeredAt.toISOString(),
   };
@@ -93,6 +99,8 @@ export async function getHumanByToken(token: string): Promise<HumanProfile | und
     authProvider: row.authProvider,
     authProviderId: row.authProviderId,
     apiToken: row.apiToken,
+    role: row.role as "user" | "moderator" | "admin",
+    soulTokens: row.soulTokens,
     currentLocation: row.currentLocation,
     registeredAt: row.registeredAt.toISOString(),
   };
@@ -113,6 +121,8 @@ export async function getHuman(id: string): Promise<HumanProfile | undefined> {
     authProvider: row.authProvider,
     authProviderId: row.authProviderId,
     apiToken: row.apiToken,
+    role: row.role as "user" | "moderator" | "admin",
+    soulTokens: row.soulTokens,
     currentLocation: row.currentLocation,
     registeredAt: row.registeredAt.toISOString(),
   };

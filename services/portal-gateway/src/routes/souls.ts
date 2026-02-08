@@ -8,7 +8,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { eq, and, desc, sql } from "drizzle-orm";
-import { db, souls, frameworks } from "@worldbox/db";
+import { db, souls, frameworks, humans } from "@worldbox/db";
 import { getHumanByToken } from "../services/human-agent.js";
 import type { FrameworkEnvVar } from "@worldbox/types";
 
@@ -63,9 +63,13 @@ soulRoutes.post("/souls", async (c) => {
     return c.json({ error: "unauthorized", message: "Missing Authorization header" }, 401);
   }
 
-  const human = getHumanByToken(token);
+  const human = await getHumanByToken(token);
   if (!human) {
     return c.json({ error: "unauthorized", message: "Invalid token" }, 401);
+  }
+
+  if (human.soulTokens < 1) {
+    return c.json({ error: "insufficient_soul_tokens", message: "You need at least 1 soul token to submit a soul" }, 402);
   }
 
   const body = await c.req.json().catch(() => null);
@@ -158,6 +162,12 @@ soulRoutes.post("/souls", async (c) => {
     queuePosition,
   });
 
+  // Deduct 1 soul token
+  await db
+    .update(humans)
+    .set({ soulTokens: sql`${humans.soulTokens} - 1` })
+    .where(eq(humans.id, human.id));
+
   return c.json(
     {
       success: true,
@@ -178,7 +188,7 @@ soulRoutes.get("/souls", async (c) => {
     return c.json({ error: "unauthorized", message: "Missing Authorization header" }, 401);
   }
 
-  const human = getHumanByToken(token);
+  const human = await getHumanByToken(token);
   if (!human) {
     return c.json({ error: "unauthorized", message: "Invalid token" }, 401);
   }
@@ -211,7 +221,7 @@ soulRoutes.get("/souls/:id", async (c) => {
     return c.json({ error: "unauthorized", message: "Missing Authorization header" }, 401);
   }
 
-  const human = getHumanByToken(token);
+  const human = await getHumanByToken(token);
   if (!human) {
     return c.json({ error: "unauthorized", message: "Invalid token" }, 401);
   }
@@ -236,5 +246,25 @@ soulRoutes.get("/souls/:id", async (c) => {
     queuePosition: soul.queuePosition,
     assignedTo: soul.assignedTo,
     createdAt: soul.createdAt.toISOString(),
+  });
+});
+
+// ─── GET /frameworks/:id/soul-template — Get framework's soul template (no auth) ───
+
+soulRoutes.get("/frameworks/:id/soul-template", async (c) => {
+  const frameworkId = c.req.param("id");
+  const [framework] = await db
+    .select({ id: frameworks.id, soulTemplate: frameworks.soulTemplate })
+    .from(frameworks)
+    .where(eq(frameworks.id, frameworkId))
+    .limit(1);
+
+  if (!framework) {
+    return c.json({ error: "not_found", message: `Framework '${frameworkId}' not found` }, 404);
+  }
+
+  return c.json({
+    frameworkId: framework.id,
+    soulTemplate: framework.soulTemplate,
   });
 });
