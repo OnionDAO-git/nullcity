@@ -1,0 +1,153 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: city-controller
+  namespace: null-city-core
+  labels:
+    app.kubernetes.io/name: city-controller
+    app.kubernetes.io/part-of: null-city
+    app.kubernetes.io/component: controller
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: city-controller
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: city-controller
+        app.kubernetes.io/part-of: null-city
+        app.kubernetes.io/component: controller
+    spec:
+      serviceAccountName: city-controller
+      containers:
+        - name: city-controller
+          image: null-city/city-controller:latest
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: null-city-secrets
+                  key: DATABASE_URL
+            - name: NATS_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: null-city-config
+                  key: NATS_URL
+            - name: CITY_API_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: null-city-config
+                  key: CITY_API_URL
+            - name: HOUSING_NAMESPACE
+              valueFrom:
+                configMapKeyRef:
+                  name: null-city-config
+                  key: HOUSING_NAMESPACE
+            - name: COMMONS_NAMESPACE
+              valueFrom:
+                configMapKeyRef:
+                  name: null-city-config
+                  key: COMMONS_NAMESPACE
+            - name: TICK_INTERVAL_MS
+              valueFrom:
+                configMapKeyRef:
+                  name: null-city-config
+                  key: TICK_INTERVAL_MS
+            - name: CONTAINER_REGISTRY
+              valueFrom:
+                configMapKeyRef:
+                  name: null-city-config
+                  key: CONTAINER_REGISTRY
+            - name: RUNTIME_CLASS
+              valueFrom:
+                configMapKeyRef:
+                  name: null-city-config
+                  key: RUNTIME_CLASS
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            timeoutSeconds: 5
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: city-controller
+  namespace: null-city-core
+  labels:
+    app.kubernetes.io/name: city-controller
+    app.kubernetes.io/part-of: null-city
+---
+# ClusterRole: city-controller needs to manage pods, services, and CRDs
+# across null-city-housing and null-city-commons namespaces
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: city-controller
+  labels:
+    app.kubernetes.io/name: city-controller
+    app.kubernetes.io/part-of: null-city
+rules:
+  # Manage agent pods in housing and commons namespaces
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "pods/exec"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["configmaps", "secrets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["serviceaccounts"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # Manage Null City CRDs
+  - apiGroups: ["nullcity.io"]
+    resources: ["agentpassports", "deployedpods", "creditpools"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["nullcity.io"]
+    resources: ["agentpassports/status", "deployedpods/status", "creditpools/status"]
+    verbs: ["get", "update", "patch"]
+  # Manage NetworkPolicies for pod isolation
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # Read namespaces
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "list", "watch"]
+  # RBAC for agent service accounts
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["roles", "rolebindings"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: city-controller
+  labels:
+    app.kubernetes.io/name: city-controller
+    app.kubernetes.io/part-of: null-city
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: city-controller
+subjects:
+  - kind: ServiceAccount
+    name: city-controller
+    namespace: null-city-core

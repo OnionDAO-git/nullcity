@@ -1,0 +1,22 @@
+{
+  "name": "worldbox",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "services/*",
+    "frameworks/*"
+  ],
+  "scripts": {
+    "dev:api": "bun run --filter @worldbox/city-api dev",
+    "dev:controller": "bun run --filter @worldbox/city-controller dev",
+    "dev:portal": "bun run --filter @worldbox/portal-gateway dev",
+    "build": "bun run --filter './packages/*' build && bun run --filter './services/*' build",
+    "typecheck": "tsc --noEmit",
+    "db:migrate": "bun run --filter @worldbox/db migrate",
+    "db:generate": "bun run --filter @worldbox/db generate",
+    "k8s:setup": "./scripts/dev-setup.sh",
+    "k8s:portforward": "./scripts/dev-portforward.sh",
+    "k8s:deploy": "./scripts/dev-deploy.sh",
+    "k8s:teardown": "./scripts/dev-teardown.sh"
+  }
+}

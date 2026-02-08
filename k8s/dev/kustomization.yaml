@@ -1,0 +1,38 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: null-city-core
+
+resources:
+  # CRDs
+  - ../crds/agentpassport.yaml
+  - ../crds/deployedpod.yaml
+  - ../crds/creditpool.yaml
+  # Base manifests
+  - ../base/namespaces.yaml
+  - ../base/configmap.yaml
+  - ../base/secrets.yaml
+  - ../base/postgres.yaml
+  - ../base/nats.yaml
+  - ../base/city-api.yaml
+  - ../base/city-controller.yaml
+  - ../base/portal-gateway.yaml
+
+patches:
+  - path: patches/resources.yaml
+
+# Dev-specific labels
+commonLabels:
+  environment: dev
+
+# Dev-specific image overrides — use local images
+images:
+  - name: null-city/city-api
+    newName: null-city/city-api
+    newTag: dev
+  - name: null-city/city-controller
+    newName: null-city/city-controller
+    newTag: dev
+  - name: null-city/portal-gateway
+    newName: null-city/portal-gateway
+    newTag: dev

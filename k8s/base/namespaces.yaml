@@ -1,0 +1,28 @@
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: null-city-core
+  labels:
+    app.kubernetes.io/part-of: null-city
+    null-city/role: system
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: null-city-housing
+  labels:
+    app.kubernetes.io/part-of: null-city
+    null-city/role: housing
+  annotations:
+    null-city/description: "One pod per agent — their home."
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: null-city-commons
+  labels:
+    app.kubernetes.io/part-of: null-city
+    null-city/role: commons
+  annotations:
+    null-city/description: "The single public square — globally accessible."

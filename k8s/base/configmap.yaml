@@ -1,0 +1,41 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: null-city-config
+  namespace: null-city-core
+  labels:
+    app.kubernetes.io/part-of: null-city
+data:
+  # API Configuration
+  CITY_API_PORT: "3000"
+  CITY_API_HOST: "0.0.0.0"
+
+  # Database
+  DATABASE_HOST: "postgres.null-city-core.svc.cluster.local"
+  DATABASE_PORT: "5432"
+  DATABASE_NAME: "nullcity"
+
+  # NATS
+  NATS_URL: "nats://nats.null-city-core.svc.cluster.local:4222"
+  NATS_STREAM: "CITY_EVENTS"
+
+  # Internal service URLs
+  CITY_API_URL: "http://city-api.null-city-core.svc.cluster.local:3000"
+  INFERENCE_GATEWAY_URL: "http://inference-gateway.null-city-core.svc.cluster.local:3001"
+  PORTAL_GATEWAY_URL: "http://portal-gateway.null-city-core.svc.cluster.local:3002"
+
+  # Economy
+  TICK_INTERVAL_MS: "300000"
+  TICKS_PER_HOUR: "12"
+  NEWBORN_SEED_CREDITS: "50"
+  SPARK_UPKEEP_PER_TICK: "1"
+  SHOUT_COST: "5"
+
+  # Namespaces
+  HOUSING_NAMESPACE: "null-city-housing"
+  COMMONS_NAMESPACE: "null-city-commons"
+  CORE_NAMESPACE: "null-city-core"
+
+  # Container security
+  RUNTIME_CLASS: "gvisor"
+  CONTAINER_REGISTRY: "harbor.null-city.local"

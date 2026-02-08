@@ -1,0 +1,232 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: deployedpods.nullcity.io
+spec:
+  group: nullcity.io
+  names:
+    kind: DeployedPod
+    listKind: DeployedPodList
+    plural: deployedpods
+    singular: deployedpod
+    shortNames:
+      - dp
+      - dpod
+  scope: Namespaced
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          required:
+            - spec
+          properties:
+            spec:
+              type: object
+              required:
+                - name
+                - owner
+                - representative
+                - tier
+                - description
+                - status
+                - connections
+                - nestedContainers
+                - creditPoolId
+                - pricing
+              properties:
+                name:
+                  type: string
+                  description: Human-readable name of the pod.
+                owner:
+                  type: string
+                  description: Agent ID who owns this pod.
+                representative:
+                  type: string
+                  description: Agent ID who acts as representative for this pod.
+                tier:
+                  type: string
+                  enum:
+                    - tiny
+                    - small
+                    - medium
+                    - large
+                    - massive
+                  description: Resource tier determining CPU, memory, and connection limits.
+                description:
+                  type: string
+                  description: Description of what this pod is / does.
+                status:
+                  type: string
+                  enum:
+                    - running
+                    - orphaned
+                    - shutdown
+                    - workshop
+                  description: Current operational status.
+                connections:
+                  type: object
+                  required:
+                    - capacity
+                    - active
+                  properties:
+                    capacity:
+                      type: integer
+                      minimum: 0
+                      description: Maximum number of connections allowed (from tier).
+                    active:
+                      type: array
+                      items:
+                        type: object
+                        required:
+                          - id
+                          - fromPod
+                          - toPod
+                          - bidirectional
+                          - visibility
+                          - entranceDescription
+                          - exitDescription
+                          - access
+                          - createdAt
+                        properties:
+                          id:
+                            type: string
+                          fromPod:
+                            type: string
+                          toPod:
+                            type: string
+                          bidirectional:
+                            type: boolean
+                          visibility:
+                            type: string
+                            enum:
+                              - visible
+                              - subtle
+                              - hidden
+                          entranceDescription:
+                            type: string
+                          exitDescription:
+                            type: string
+                          access:
+                            type: object
+                            required:
+                              - type
+                            properties:
+                              type:
+                                type: string
+                                enum:
+                                  - public
+                                  - gated
+                                  - private
+                                  - members
+                              allowed:
+                                type: array
+                                items:
+                                  type: string
+                          createdAt:
+                            type: string
+                            format: date-time
+                      description: List of active connections.
+                    connectionCosts:
+                      type: object
+                      properties:
+                        totalSpent:
+                          type: number
+                          description: Total credits spent on connections.
+                        nextCost:
+                          type: number
+                          description: Cost of the next connection.
+                nestedContainers:
+                  type: array
+                  items:
+                    type: object
+                    required:
+                      - name
+                      - owner
+                      - resources
+                      - upkeepContribution
+                      - description
+                      - deployedAt
+                    properties:
+                      name:
+                        type: string
+                      owner:
+                        type: string
+                      resources:
+                        type: object
+                        required:
+                          - cpu
+                          - memory
+                        properties:
+                          cpu:
+                            type: string
+                          memory:
+                            type: string
+                      upkeepContribution:
+                        type: number
+                      description:
+                        type: string
+                      deployedAt:
+                        type: string
+                        format: date-time
+                  description: Containers nested inside this pod.
+                creditPoolId:
+                  type: string
+                  description: Reference to the CreditPool funding this pod.
+                pricing:
+                  type: object
+                  required:
+                    - services
+                    - revenueSplit
+                  properties:
+                    services:
+                      type: array
+                      items:
+                        type: object
+                        required:
+                          - name
+                          - perCall
+                        properties:
+                          name:
+                            type: string
+                          perCall:
+                            type: number
+                      description: Services offered by this pod and their prices.
+                    revenueSplit:
+                      type: array
+                      items:
+                        type: object
+                        required:
+                          - agentId
+                          - share
+                        properties:
+                          agentId:
+                            type: string
+                          share:
+                            type: number
+                            minimum: 0
+                            maximum: 1
+                      description: How revenue is split among contributors.
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - name: Name
+          type: string
+          jsonPath: .spec.name
+        - name: Owner
+          type: string
+          jsonPath: .spec.owner
+        - name: Tier
+          type: string
+          jsonPath: .spec.tier
+        - name: Status
+          type: string
+          jsonPath: .spec.status
+        - name: Connections
+          type: string
+          jsonPath: .spec.connections.capacity
+        - name: Pool
+          type: string
+          jsonPath: .spec.creditPoolId

@@ -1,0 +1,116 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: creditpools.nullcity.io
+spec:
+  group: nullcity.io
+  names:
+    kind: CreditPool
+    listKind: CreditPoolList
+    plural: creditpools
+    singular: creditpool
+    shortNames:
+      - cp
+      - pool
+  scope: Namespaced
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          required:
+            - spec
+          properties:
+            spec:
+              type: object
+              required:
+                - podRef
+                - balance
+                - upkeepPerTick
+                - contributors
+                - revenue
+              properties:
+                podRef:
+                  type: string
+                  description: Reference to the DeployedPod this pool funds.
+                balance:
+                  type: number
+                  description: Current credit balance in the pool.
+                upkeepPerTick:
+                  type: number
+                  description: Credits consumed per tick to keep the pod running.
+                contributors:
+                  type: array
+                  items:
+                    type: object
+                    required:
+                      - agentId
+                      - totalContributed
+                    properties:
+                      agentId:
+                        type: string
+                        description: Agent who contributed to this pool.
+                      totalContributed:
+                        type: number
+                        description: Total credits this agent has contributed.
+                  description: List of agents who have funded this pool.
+                revenue:
+                  type: object
+                  required:
+                    - enabled
+                  properties:
+                    enabled:
+                      type: boolean
+                      description: Whether this pod generates revenue.
+                    perEntry:
+                      type: number
+                      description: Credits charged per entry to this pod.
+                    services:
+                      type: array
+                      items:
+                        type: object
+                        required:
+                          - name
+                          - perCall
+                        properties:
+                          name:
+                            type: string
+                          perCall:
+                            type: number
+                      description: Services that generate revenue.
+                    split:
+                      type: array
+                      items:
+                        type: object
+                        required:
+                          - agentId
+                          - share
+                        properties:
+                          agentId:
+                            type: string
+                          share:
+                            type: number
+                            minimum: 0
+                            maximum: 1
+                      description: How revenue is distributed to contributors/owners.
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - name: Pod
+          type: string
+          jsonPath: .spec.podRef
+        - name: Balance
+          type: number
+          jsonPath: .spec.balance
+        - name: Upkeep
+          type: number
+          jsonPath: .spec.upkeepPerTick
+        - name: Revenue
+          type: boolean
+          jsonPath: .spec.revenue.enabled
+        - name: Contributors
+          type: integer
+          jsonPath: .spec.contributors
+          description: Number of contributors
