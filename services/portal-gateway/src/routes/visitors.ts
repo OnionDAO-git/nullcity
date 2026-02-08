@@ -1,28 +1,28 @@
-// ─── Human Authentication & Messaging Endpoints ───
+// ─── Visitor Authentication & Messaging Endpoints ───
 //
-// POST /v1/humans/register  - Register human (OAuth callback)
-// POST /v1/humans/message   - Human sends DM to agent
-// GET  /v1/humans/messages  - Human checks their messages
-// GET  /v1/humans/quests    - Human views/manages quests
+// POST /v1/visitors/register  - Register visitor (username/password)
+// POST /v1/visitors/message   - Visitor sends DM to resident
+// GET  /v1/visitors/messages  - Visitor checks their messages
+// GET  /v1/visitors/quests    - Visitor views/manages quests
 
 import { Hono } from "hono";
 import { z } from "zod";
-import { EventBus, SUBJECTS, agentSubject } from "@worldbox/events";
+import { EventBus, SUBJECTS, residentSubject } from "@worldbox/events";
 import type { MessageDirectEvent } from "@worldbox/types";
 import {
-  registerHuman,
-  getHumanByToken,
-  sendMessageToAgent,
-  getHumanMessages,
-  getHumanQuests,
-  type HumanRegistration,
-} from "../services/human-agent.js";
+  registerVisitor,
+  getVisitorByToken,
+  sendMessageToResident,
+  getVisitorMessages,
+  getVisitorQuests,
+  type VisitorRegistration,
+} from "../services/visitor.js";
 
-export const humanRoutes = new Hono();
+export const visitorRoutes = new Hono();
 
-// ─── Middleware: Human Auth ───
+// ─── Middleware: Visitor Auth ───
 
-function extractHumanToken(authHeader: string | undefined): string | null {
+function extractVisitorToken(authHeader: string | undefined): string | null {
   if (!authHeader) return null;
   if (authHeader.startsWith("Bearer ")) return authHeader.slice(7);
   return authHeader;
@@ -30,26 +30,26 @@ function extractHumanToken(authHeader: string | undefined): string | null {
 
 // ─── Schemas ───
 
-const registerHumanSchema = z.object({
+const registerVisitorSchema = z.object({
   displayName: z.string().min(1).max(100),
-  authProvider: z.string().min(1), // "discord", "github", "google", etc.
-  authProviderId: z.string().min(1),
+  username: z.string().min(1),
+  password: z.string().min(1),
 });
 
 const sendMessageSchema = z.object({
-  to: z.string().min(1), // agent ID
+  to: z.string().min(1), // resident ID
   content: z.string().min(1).max(5000),
 });
 
 // ─── POST /register ───
 
-humanRoutes.post("/register", async (c) => {
+visitorRoutes.post("/register", async (c) => {
   const body = await c.req.json().catch(() => null);
   if (!body) {
     return c.json({ error: "invalid_body", message: "Request body must be valid JSON" }, 400);
   }
 
-  const parsed = registerHumanSchema.safeParse(body);
+  const parsed = registerVisitorSchema.safeParse(body);
   if (!parsed.success) {
     return c.json(
       {
@@ -61,24 +61,29 @@ humanRoutes.post("/register", async (c) => {
     );
   }
 
-  const profile = await registerHuman(parsed.data as HumanRegistration);
+  try {
+    const profile = await registerVisitor(parsed.data as VisitorRegistration);
 
-  return c.json(
-    {
-      id: profile.id,
-      displayName: profile.displayName,
-      apiToken: profile.apiToken,
-      currentLocation: profile.currentLocation,
-      registeredAt: profile.registeredAt,
-    },
-    201
-  );
+    return c.json(
+      {
+        id: profile.id,
+        displayName: profile.displayName,
+        apiToken: profile.apiToken,
+        currentLocation: profile.currentLocation,
+        registeredAt: profile.registeredAt,
+      },
+      201
+    );
+  } catch (err) {
+    const errorMsg = err instanceof Error ? err.message : "Registration failed";
+    return c.json({ error: "registration_failed", message: errorMsg }, 401);
+  }
 });
 
 // ─── POST /message ───
 
-humanRoutes.post("/message", async (c) => {
-  const token = extractHumanToken(c.req.header("Authorization"));
+visitorRoutes.post("/message", async (c) => {
+  const token = extractVisitorToken(c.req.header("Authorization"));
   if (!token) {
     return c.json(
       { error: "unauthorized", message: "Missing Authorization header" },
@@ -86,8 +91,8 @@ humanRoutes.post("/message", async (c) => {
     );
   }
 
-  const human = await getHumanByToken(token);
-  if (!human) {
+  const visitor = await getVisitorByToken(token);
+  if (!visitor) {
     return c.json({ error: "unauthorized", message: "Invalid token" }, 401);
   }
 
@@ -109,9 +114,9 @@ humanRoutes.post("/message", async (c) => {
   }
 
   try {
-    const result = await sendMessageToAgent(human.id, parsed.data.to, parsed.data.content);
+    const result = await sendMessageToResident(visitor.id, parsed.data.to, parsed.data.content);
 
-    // Publish to NATS so the agent's system can pick it up
+    // Publish to NATS so the resident's system can pick it up
     try {
       const eventBus = new EventBus(process.env.NATS_URL ?? "nats://localhost:4222");
       await eventBus.connect();
@@ -119,7 +124,7 @@ humanRoutes.post("/message", async (c) => {
       const event: MessageDirectEvent = {
         type: "message.direct",
         messageId: result.messageId,
-        from: human.id,
+        from: visitor.id,
         to: parsed.data.to,
         content: parsed.data.content,
         timestamp: result.timestamp,
@@ -129,7 +134,7 @@ humanRoutes.post("/message", async (c) => {
       await eventBus.disconnect();
     } catch (err) {
       // NATS publish failure is non-fatal; the message is stored in DB
-      console.warn("[humans] Failed to publish message event to NATS:", err);
+      console.warn("[visitors] Failed to publish message event to NATS:", err);
     }
 
     return c.json({
@@ -146,8 +151,8 @@ humanRoutes.post("/message", async (c) => {
 
 // ─── GET /messages ───
 
-humanRoutes.get("/messages", async (c) => {
-  const token = extractHumanToken(c.req.header("Authorization"));
+visitorRoutes.get("/messages", async (c) => {
+  const token = extractVisitorToken(c.req.header("Authorization"));
   if (!token) {
     return c.json(
       { error: "unauthorized", message: "Missing Authorization header" },
@@ -155,26 +160,26 @@ humanRoutes.get("/messages", async (c) => {
     );
   }
 
-  const human = await getHumanByToken(token);
-  if (!human) {
+  const visitor = await getVisitorByToken(token);
+  if (!visitor) {
     return c.json({ error: "unauthorized", message: "Invalid token" }, 401);
   }
 
   const limit = Math.min(Number(c.req.query("limit") ?? 50), 200);
   const offset = Number(c.req.query("offset") ?? 0);
 
-  const result = await getHumanMessages(human.id, { limit, offset });
+  const result = await getVisitorMessages(visitor.id, { limit, offset });
 
   return c.json({
-    humanId: human.id,
+    visitorId: visitor.id,
     ...result,
   });
 });
 
 // ─── GET /quests ───
 
-humanRoutes.get("/quests", async (c) => {
-  const token = extractHumanToken(c.req.header("Authorization"));
+visitorRoutes.get("/quests", async (c) => {
+  const token = extractVisitorToken(c.req.header("Authorization"));
   if (!token) {
     return c.json(
       { error: "unauthorized", message: "Missing Authorization header" },
@@ -182,15 +187,15 @@ humanRoutes.get("/quests", async (c) => {
     );
   }
 
-  const human = await getHumanByToken(token);
-  if (!human) {
+  const visitor = await getVisitorByToken(token);
+  if (!visitor) {
     return c.json({ error: "unauthorized", message: "Invalid token" }, 401);
   }
 
-  const result = await getHumanQuests(human.id);
+  const result = await getVisitorQuests(visitor.id);
 
   return c.json({
-    humanId: human.id,
+    visitorId: visitor.id,
     ...result,
   });
 });

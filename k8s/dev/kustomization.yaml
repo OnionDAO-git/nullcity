@@ -5,7 +5,7 @@ namespace: null-city-core
 
 resources:
   # CRDs
-  - ../crds/agentpassport.yaml
+  - ../crds/residentpassport.yaml
   - ../crds/deployedpod.yaml
   - ../crds/creditpool.yaml
   # Base manifests

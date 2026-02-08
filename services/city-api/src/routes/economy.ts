@@ -2,8 +2,8 @@ import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
-import { db, agents, creditPools } from "@worldbox/db";
-import type { AgentRecord } from "../middleware/auth.js";
+import { db, residents, creditPools } from "@worldbox/db";
+import type { ResidentRecord } from "../middleware/auth.js";
 import { requireCredits } from "../middleware/credits.js";
 import * as economyService from "../services/economy.js";
 import { EventBus, SUBJECTS } from "@worldbox/events";
@@ -19,15 +19,15 @@ const economy = new Hono();
 
 /**
  * GET /v1/credits
- * Returns the agent's credit balance, upkeep rate, and estimated ticks remaining.
+ * Returns the resident's credit balance, upkeep rate, and estimated ticks remaining.
  */
 economy.get("/", async (c) => {
-  const agent = c.get("agent") as AgentRecord;
-  const upkeepPerTick = await economyService.getUpkeepRate(agent.id);
-  const ticksRemaining = upkeepPerTick > 0 ? Math.floor(agent.credits / upkeepPerTick) : Infinity;
+  const resident = c.get("resident") as ResidentRecord;
+  const upkeepPerTick = await economyService.getUpkeepRate(resident.id);
+  const ticksRemaining = upkeepPerTick > 0 ? Math.floor(resident.credits / upkeepPerTick) : Infinity;
 
   return c.json({
-    balance: agent.credits,
+    balance: resident.credits,
     upkeepPerTick,
     ticksRemaining: Number.isFinite(ticksRemaining) ? ticksRemaining : -1,
   });
@@ -35,7 +35,7 @@ economy.get("/", async (c) => {
 
 /**
  * POST /v1/credits/transfer
- * Transfer credits to another agent. Works from anywhere.
+ * Transfer credits to another resident. Works from anywhere.
  */
 economy.post(
   "/transfer",
@@ -48,28 +48,28 @@ economy.post(
     })
   ),
   async (c) => {
-    const agent = c.get("agent") as AgentRecord;
+    const resident = c.get("resident") as ResidentRecord;
     const { to, amount, memo } = c.req.valid("json");
 
     // Verify target exists
     const [target] = await db
-      .select({ id: agents.id, status: agents.status })
-      .from(agents)
-      .where(eq(agents.id, to));
+      .select({ id: residents.id, status: residents.status })
+      .from(residents)
+      .where(eq(residents.id, to));
 
     if (!target) {
-      return c.json({ error: "not_found", message: `Agent '${to}' not found` }, 404);
+      return c.json({ error: "not_found", message: `Resident '${to}' not found` }, 404);
     }
 
-    if (to === agent.id) {
+    if (to === resident.id) {
       return c.json({ error: "invalid_transfer", message: "Cannot transfer credits to yourself" }, 400);
     }
 
     const result = await economyService.transfer(
-      agent.id,
+      resident.id,
       to,
       amount,
-      "agent_transfer",
+      "resident_transfer",
       memo ?? null
     );
 
@@ -82,8 +82,8 @@ economy.post(
       await eventBus.publish(SUBJECTS.TRANSACTION, {
         type: "transaction.completed",
         transactionId: result.transactionId,
-        transactionType: "agent_transfer",
-        from: agent.id,
+        transactionType: "resident_transfer",
+        from: resident.id,
         to,
         amount,
         timestamp: new Date().toISOString(),
@@ -93,7 +93,7 @@ economy.post(
     return c.json({
       success: true,
       transactionId: result.transactionId,
-      from: agent.id,
+      from: resident.id,
       to,
       amount,
     });
@@ -146,7 +146,7 @@ economy.post(
     })
   ),
   async (c) => {
-    const agent = c.get("agent") as AgentRecord;
+    const resident = c.get("resident") as ResidentRecord;
     const podId = c.req.param("podId");
     const { amount } = c.req.valid("json");
 
@@ -160,7 +160,7 @@ economy.post(
       return c.json({ error: "not_found", message: `No credit pool found for pod '${podId}'` }, 404);
     }
 
-    const result = await economyService.fundPool(agent.id, pool.id, amount);
+    const result = await economyService.fundPool(resident.id, pool.id, amount);
 
     if (!result.success) {
       return c.json({ error: "fund_failed", message: result.error }, 400);

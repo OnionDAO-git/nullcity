@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { eq, and, desc } from "drizzle-orm";
-import type { GlobalServiceModule, ServiceDependencies, AgentContext } from "../../types.js";
+import type { GlobalServiceModule, ServiceDependencies, ResidentContext } from "../../types.js";
 import { checkAvailability, rateLimiter } from "../../middleware.js";
 import { manifest } from "./manifest.js";
 
@@ -34,23 +34,23 @@ export const caddrModule: GlobalServiceModule = {
     app.use("*", checkAvailability(manifest));
     app.use("*", rateLimiter(60));
 
-    // ─── POST /register — Register a CADDR (one per agent, idempotent) ───
+    // ─── POST /register — Register a CADDR (one per resident, idempotent) ───
 
     app.post("/register", async (c) => {
-      const agent = c.get("agent") as AgentContext;
+      const resident = c.get("resident") as ResidentContext;
       const { caddrAddresses } = await import("@worldbox/db");
 
-      // Check if agent already has a CADDR
+      // Check if resident already has a CADDR
       const [existing] = await deps.db
         .select()
         .from(caddrAddresses)
-        .where(eq(caddrAddresses.agentId, agent.id))
+        .where(eq(caddrAddresses.residentId, resident.id))
         .limit(1);
 
       if (existing) {
         return c.json({
           caddrId: existing.id,
-          agentId: existing.agentId,
+          residentId: existing.residentId,
           createdAt: existing.createdAt.toISOString(),
           alreadyExisted: true,
         });
@@ -62,14 +62,14 @@ export const caddrModule: GlobalServiceModule = {
         .insert(caddrAddresses)
         .values({
           id: caddrId,
-          agentId: agent.id,
+          residentId: resident.id,
         })
         .returning();
 
       return c.json(
         {
           caddrId: inserted.id,
-          agentId: inserted.agentId,
+          residentId: inserted.residentId,
           createdAt: inserted.createdAt.toISOString(),
           alreadyExisted: false,
         },
@@ -77,16 +77,16 @@ export const caddrModule: GlobalServiceModule = {
       );
     });
 
-    // ─── GET /address — Get agent's own CADDR ───
+    // ─── GET /address — Get resident's own CADDR ───
 
     app.get("/address", async (c) => {
-      const agent = c.get("agent") as AgentContext;
+      const resident = c.get("resident") as ResidentContext;
       const { caddrAddresses } = await import("@worldbox/db");
 
       const [caddr] = await deps.db
         .select()
         .from(caddrAddresses)
-        .where(eq(caddrAddresses.agentId, agent.id))
+        .where(eq(caddrAddresses.residentId, resident.id))
         .limit(1);
 
       if (!caddr) {
@@ -98,7 +98,7 @@ export const caddrModule: GlobalServiceModule = {
 
       return c.json({
         caddrId: caddr.id,
-        agentId: caddr.agentId,
+        residentId: caddr.residentId,
         createdAt: caddr.createdAt.toISOString(),
       });
     });
@@ -106,7 +106,7 @@ export const caddrModule: GlobalServiceModule = {
     // ─── POST /send — Send message to any CADDR ───
 
     app.post("/send", async (c) => {
-      const agent = c.get("agent") as AgentContext;
+      const resident = c.get("resident") as ResidentContext;
       const { caddrAddresses, caddrMessages } = await import("@worldbox/db");
       const { caddrSubject } = await import("@worldbox/events");
 
@@ -142,8 +142,8 @@ export const caddrModule: GlobalServiceModule = {
       await deps.db.insert(caddrMessages).values({
         id: messageId,
         caddrId: body.caddrId,
-        fromId: agent.id,
-        fromType: "agent",
+        fromId: resident.id,
+        fromType: "resident",
         replyToCaddr: body.replyToCaddr ?? null,
         content: body.content,
         read: false,
@@ -156,8 +156,8 @@ export const caddrModule: GlobalServiceModule = {
           type: "caddr.message",
           messageId,
           caddrId: body.caddrId,
-          fromId: agent.id,
-          fromType: "agent",
+          fromId: resident.id,
+          fromType: "resident",
           replyToCaddr: body.replyToCaddr ?? null,
           timestamp: timestamp.toISOString(),
         })
@@ -176,10 +176,10 @@ export const caddrModule: GlobalServiceModule = {
     // ─── GET /inbox — Check inbox (home only) ───
 
     app.get("/inbox", async (c) => {
-      const agent = c.get("agent") as AgentContext;
+      const resident = c.get("resident") as ResidentContext;
 
       // Home-only check
-      if (!agent.currentLocation.startsWith("null-city-housing/")) {
+      if (!resident.currentLocation.startsWith("null-city-housing/")) {
         return c.json({
           error: "HOME_ONLY",
           message: "CADDR inbox can only be checked from home.",
@@ -188,11 +188,11 @@ export const caddrModule: GlobalServiceModule = {
 
       const { caddrAddresses, caddrMessages } = await import("@worldbox/db");
 
-      // Get agent's CADDR
+      // Get resident's CADDR
       const [caddr] = await deps.db
         .select()
         .from(caddrAddresses)
-        .where(eq(caddrAddresses.agentId, agent.id))
+        .where(eq(caddrAddresses.residentId, resident.id))
         .limit(1);
 
       if (!caddr) {
@@ -237,9 +237,9 @@ export const caddrModule: GlobalServiceModule = {
     // ─── POST /inbox/mark-read — Mark messages as read (home only) ───
 
     app.post("/inbox/mark-read", async (c) => {
-      const agent = c.get("agent") as AgentContext;
+      const resident = c.get("resident") as ResidentContext;
 
-      if (!agent.currentLocation.startsWith("null-city-housing/")) {
+      if (!resident.currentLocation.startsWith("null-city-housing/")) {
         return c.json({
           error: "HOME_ONLY",
           message: "CADDR inbox can only be managed from home.",
@@ -263,11 +263,11 @@ export const caddrModule: GlobalServiceModule = {
         return c.json({ error: "INVALID_JSON", message: "Could not parse request body as JSON" }, 400);
       }
 
-      // Get agent's CADDR
+      // Get resident's CADDR
       const [caddr] = await deps.db
         .select()
         .from(caddrAddresses)
-        .where(eq(caddrAddresses.agentId, agent.id))
+        .where(eq(caddrAddresses.residentId, resident.id))
         .limit(1);
 
       if (!caddr) {
@@ -295,9 +295,9 @@ export const caddrModule: GlobalServiceModule = {
     // ─── POST /reply — Reply to a CADDR message (home only) ───
 
     app.post("/reply", async (c) => {
-      const agent = c.get("agent") as AgentContext;
+      const resident = c.get("resident") as ResidentContext;
 
-      if (!agent.currentLocation.startsWith("null-city-housing/")) {
+      if (!resident.currentLocation.startsWith("null-city-housing/")) {
         return c.json({
           error: "HOME_ONLY",
           message: "CADDR replies can only be sent from home.",
@@ -322,11 +322,11 @@ export const caddrModule: GlobalServiceModule = {
         return c.json({ error: "INVALID_JSON", message: "Could not parse request body as JSON" }, 400);
       }
 
-      // Get agent's CADDR
+      // Get resident's CADDR
       const [caddr] = await deps.db
         .select()
         .from(caddrAddresses)
-        .where(eq(caddrAddresses.agentId, agent.id))
+        .where(eq(caddrAddresses.residentId, resident.id))
         .limit(1);
 
       if (!caddr) {
@@ -354,13 +354,13 @@ export const caddrModule: GlobalServiceModule = {
 
       const timestamp = new Date();
 
-      if (originalMsg.fromType === "human") {
-        // Reply to human: insert into directMessages (human DM inbox)
+      if (originalMsg.fromType === "visitor") {
+        // Reply to visitor: insert into directMessages (visitor DM inbox)
         const replyId = `dm-${crypto.randomUUID().slice(0, 12)}`;
 
         await deps.db.insert(directMessages).values({
           id: replyId,
-          fromId: agent.id,
+          fromId: resident.id,
           toId: originalMsg.fromId,
           content: body.content,
           contentType: "text",
@@ -373,7 +373,7 @@ export const caddrModule: GlobalServiceModule = {
           ?.publish(SUBJECTS.MESSAGE_DIRECT, {
             type: "message.direct",
             messageId: replyId,
-            from: agent.id,
+            from: resident.id,
             to: originalMsg.fromId,
             content: body.content,
             timestamp: timestamp.toISOString(),
@@ -391,7 +391,7 @@ export const caddrModule: GlobalServiceModule = {
         });
       }
 
-      if (originalMsg.fromType === "agent") {
+      if (originalMsg.fromType === "resident") {
         if (!originalMsg.replyToCaddr) {
           return c.json({
             error: "NO_REPLY_ADDRESS",
@@ -419,8 +419,8 @@ export const caddrModule: GlobalServiceModule = {
         await deps.db.insert(caddrMessages).values({
           id: replyId,
           caddrId: originalMsg.replyToCaddr,
-          fromId: agent.id,
-          fromType: "agent",
+          fromId: resident.id,
+          fromType: "resident",
           replyToCaddr: caddr.id, // include own CADDR for continued conversation
           content: body.content,
           read: false,
@@ -433,8 +433,8 @@ export const caddrModule: GlobalServiceModule = {
             type: "caddr.message",
             messageId: replyId,
             caddrId: originalMsg.replyToCaddr,
-            fromId: agent.id,
-            fromType: "agent",
+            fromId: resident.id,
+            fromType: "resident",
             replyToCaddr: caddr.id,
             timestamp: timestamp.toISOString(),
           })

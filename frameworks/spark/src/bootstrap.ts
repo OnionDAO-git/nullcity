@@ -18,7 +18,7 @@ export interface BootstrapResult {
  * register CADDR, and initialize Honcho memory.
  */
 export async function bootstrap(): Promise<BootstrapResult> {
-  console.log(`[spark] Bootstrapping agent ${CONFIG.AGENT_ID}...`);
+  console.log(`[spark] Bootstrapping resident ${CONFIG.RESIDENT_ID}...`);
 
   // Validate required env vars
   validateConfig();
@@ -29,7 +29,7 @@ export async function bootstrap(): Promise<BootstrapResult> {
   // Verify connection
   try {
     const identity = await city.getIdentity();
-    console.log(`[spark] Connected to city as ${(identity as any).name ?? CONFIG.AGENT_ID}`);
+    console.log(`[spark] Connected to city as ${(identity as any).name ?? CONFIG.RESIDENT_ID}`);
   } catch (err) {
     console.error(`[spark] Failed to connect to City API:`, err);
     throw err;

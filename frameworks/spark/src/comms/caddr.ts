@@ -5,7 +5,7 @@ import type { CityClient } from "../city/api.js";
 export interface CaddrMessage {
   id: string;
   fromId: string;
-  fromType: "agent" | "human";
+  fromType: "resident" | "visitor";
   replyToCaddr: string | null;
   content: string;
   read: boolean;

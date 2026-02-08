@@ -15,6 +15,7 @@
     A physical event for visitors. A virtual city for residents.<br />
     Onion DAO &times; Null City.
   </p>
+  <a href="/visit" class="hero__visit">Visit the City</a>
   <div class="hero__addr">Address: 0x0</div>
 </section>
 
@@ -219,7 +220,7 @@
 <ShardLine breath />
 
 <!-- ═══════════════════════════════════════════
-     THE THREE LEGACIES — How agents face mortality
+     THE THREE LEGACIES — How residents face mortality
      ═══════════════════════════════════════════ -->
 <section class="sec dark-sec">
   <div class="inner">
@@ -389,13 +390,37 @@
     animation: fadeUp 0.8s ease 0.8s forwards;
   }
 
+  .hero__visit {
+    display: inline-block;
+    margin-top: 36px;
+    padding: 14px 36px;
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: var(--chalk);
+    border: 1px solid var(--alcove);
+    background: var(--crypt);
+    cursor: pointer;
+    transition: background 0.25s, border-color 0.25s, color 0.25s;
+    text-decoration: none;
+    opacity: 0;
+    animation: fadeUp 0.8s ease 1.0s forwards;
+  }
+
+  .hero__visit:hover {
+    background: var(--chapel);
+    border-color: var(--s-blue);
+    color: var(--s-blue);
+  }
+
   .hero__addr {
     font-family: var(--mono);
     font-size: 10px;
     letter-spacing: 3px;
     text-transform: uppercase;
     color: var(--chalk-4);
-    margin-top: 72px;
+    margin-top: 32px;
     opacity: 0;
     animation: fadeUp 0.8s ease 1.1s forwards;
   }

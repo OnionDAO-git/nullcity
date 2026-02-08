@@ -3,7 +3,7 @@ import type { Database } from "@worldbox/db";
 import type { EventBus } from "@worldbox/events";
 
 // ─── Pricing Models ───
-// Each service defines how it charges agents for usage.
+// Each service defines how it charges residents for usage.
 
 export type PricingModel =
   | { type: "per_call"; creditsPerCall: number }
@@ -24,7 +24,7 @@ export type PricingModel =
 export interface AvailabilityRules {
   /** Location patterns. ["*"] = everywhere, ["null-city-housing/*"] = home only, ["dynamic"] = depends on infrastructure */
   locations: string[];
-  /** Pod type required at the agent's current location (e.g., "library-terminal") */
+  /** Pod type required at the resident's current location (e.g., "library-terminal") */
   requiresInfrastructure?: string;
 }
 
@@ -59,7 +59,7 @@ export interface GlobalServiceModule {
   /**
    * Creates a Hono sub-app that handles all routes for this service.
    * Mounted under /v1/global-services/{manifest.id}/
-   * The handler receives agent context via c.get('agent').
+   * The handler receives resident context via c.get('resident').
    */
   createHandler(deps: ServiceDependencies): Hono;
 }
@@ -72,10 +72,10 @@ export interface ServiceDependencies {
   eventBus: EventBus | null;
 }
 
-// ─── Agent Context ───
-// Available in handlers via c.get('agent'). Set by auth middleware in city-api.
+// ─── Resident Context ───
+// Available in handlers via c.get('resident'). Set by auth middleware in city-api.
 
-export interface AgentContext {
+export interface ResidentContext {
   id: string;
   credits: number;
   currentLocation: string;

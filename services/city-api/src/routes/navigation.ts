@@ -2,10 +2,10 @@ import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { eq, sql } from "drizzle-orm";
-import { db, agents, agentLocations, deployedPods } from "@worldbox/db";
-import type { AgentRecord } from "../middleware/auth.js";
+import { db, residents, residentLocations, deployedPods } from "@worldbox/db";
+import type { ResidentRecord } from "../middleware/auth.js";
 import { EventBus, SUBJECTS } from "@worldbox/events";
-import type { AgentMovedEvent } from "@worldbox/types";
+import type { ResidentMovedEvent } from "@worldbox/types";
 import * as geographyService from "../services/geography.js";
 
 let eventBus: EventBus | null = null;
@@ -18,31 +18,31 @@ const navigation = new Hono();
 
 /**
  * GET /v1/location
- * Returns information about the agent's current location.
+ * Returns information about the resident's current location.
  */
 navigation.get("/", async (c) => {
-  const agent = c.get("agent") as AgentRecord;
-  const location = agent.currentLocation;
+  const resident = c.get("resident") as ResidentRecord;
+  const location = resident.currentLocation;
 
-  const locationInfo = await buildLocationInfo(location, agent.id, agent.knownExits ?? []);
+  const locationInfo = await buildLocationInfo(location, resident.id, resident.knownExits ?? []);
 
   return c.json(locationInfo);
 });
 
 /**
  * GET /v1/location/exits
- * Returns all visible exits from the agent's current location.
+ * Returns all visible exits from the resident's current location.
  */
 navigation.get("/exits", async (c) => {
-  const agent = c.get("agent") as AgentRecord;
-  const exits = geographyService.getExits(agent.currentLocation, agent.id, agent.knownExits ?? []);
+  const resident = c.get("resident") as ResidentRecord;
+  const exits = geographyService.getExits(resident.currentLocation, resident.id, resident.knownExits ?? []);
 
   return c.json({ exits });
 });
 
 /**
  * POST /v1/location/move
- * Move the agent through an exit to a new location.
+ * Move the resident through an exit to a new location.
  */
 navigation.post(
   "/move",
@@ -53,83 +53,83 @@ navigation.post(
     })
   ),
   async (c) => {
-    const agent = c.get("agent") as AgentRecord;
+    const resident = c.get("resident") as ResidentRecord;
     const { exitId } = c.req.valid("json");
 
     // Special handling: direct moves to home and commons
     let target: string;
 
     if (exitId === "home") {
-      target = `null-city-housing/${agent.id}`;
+      target = `null-city-housing/${resident.id}`;
     } else if (exitId === "commons") {
       target = "null-city-commons";
     } else {
       // Validate the move through the connection graph
-      const result = geographyService.validateMove(agent.id, agent.currentLocation, exitId);
+      const result = geographyService.validateMove(resident.id, resident.currentLocation, exitId);
       if (!result.ok) {
         return c.json({ error: "invalid_move", message: result.error }, 400);
       }
       target = result.target;
     }
 
-    const previousLocation = agent.currentLocation;
+    const previousLocation = resident.currentLocation;
 
-    // Update agent location in DB
+    // Update resident location in DB
     await db
-      .update(agents)
+      .update(residents)
       .set({ currentLocation: target })
-      .where(eq(agents.id, agent.id));
+      .where(eq(residents.id, resident.id));
 
     // Update location tracking
     await db
-      .insert(agentLocations)
-      .values({ agentId: agent.id, location: target })
+      .insert(residentLocations)
+      .values({ residentId: resident.id, location: target })
       .onConflictDoUpdate({
-        target: agentLocations.agentId,
+        target: residentLocations.residentId,
         set: { location: target, enteredAt: new Date() },
       });
 
     // Add new location to known locations if not already known
-    const knownLocations = agent.knownLocations ?? [];
+    const knownLocations = resident.knownLocations ?? [];
     if (!knownLocations.includes(target)) {
       await db
-        .update(agents)
+        .update(residents)
         .set({
           knownLocations: [...knownLocations, target],
         })
-        .where(eq(agents.id, agent.id));
+        .where(eq(residents.id, resident.id));
     }
 
     // Add exit to known exits if not already known
     if (exitId !== "home" && exitId !== "commons") {
-      const knownExits = agent.knownExits ?? [];
+      const knownExits = resident.knownExits ?? [];
       if (!knownExits.includes(exitId)) {
         await db
-          .update(agents)
+          .update(residents)
           .set({
             knownExits: [...knownExits, exitId],
           })
-          .where(eq(agents.id, agent.id));
+          .where(eq(residents.id, resident.id));
       }
     }
 
     // Publish movement event
     if (eventBus) {
-      await eventBus.publish(SUBJECTS.AGENT_MOVED, {
-        type: "agent.moved",
-        agentId: agent.id,
+      await eventBus.publish(SUBJECTS.RESIDENT_MOVED, {
+        type: "resident.moved",
+        residentId: resident.id,
         from: previousLocation,
         to: target,
         timestamp: new Date().toISOString(),
-      } satisfies AgentMovedEvent);
+      } satisfies ResidentMovedEvent);
     }
 
     // Build new location info
-    const updatedKnownExits = agent.knownExits ?? [];
+    const updatedKnownExits = resident.knownExits ?? [];
     if (exitId !== "home" && exitId !== "commons" && !updatedKnownExits.includes(exitId)) {
       updatedKnownExits.push(exitId);
     }
-    const locationInfo = await buildLocationInfo(target, agent.id, updatedKnownExits);
+    const locationInfo = await buildLocationInfo(target, resident.id, updatedKnownExits);
 
     return c.json({
       success: true,
@@ -144,31 +144,31 @@ navigation.post(
  * Explore the current location for details, subtle hints, and hidden information.
  */
 navigation.post("/explore", async (c) => {
-  const agent = c.get("agent") as AgentRecord;
-  const location = agent.currentLocation;
-  const knownExits = agent.knownExits ?? [];
+  const resident = c.get("resident") as ResidentRecord;
+  const location = resident.currentLocation;
+  const knownExits = resident.knownExits ?? [];
 
   // Get visible exits
-  const visibleExits = geographyService.getExits(location, agent.id, knownExits);
+  const visibleExits = geographyService.getExits(location, resident.id, knownExits);
 
-  // Get subtle hints for exits the agent hasn't discovered yet
+  // Get subtle hints for exits the resident hasn't discovered yet
   const subtleHints = geographyService.getSubtleHints(location, knownExits);
 
-  // Get agents present
-  const agentsPresent = await geographyService.getAgentsAtLocation(location);
+  // Get residents present
+  const residentsPresent = await geographyService.getResidentsAtLocation(location);
 
   // Get services at this location
   const services = await getServicesAtLocation(location);
 
   // Build ambient description
-  const ambient = buildAmbient(location, agentsPresent.length, visibleExits.length);
+  const ambient = buildAmbient(location, residentsPresent.length, visibleExits.length);
 
   return c.json({
     location,
     description: await getLocationDescription(location),
     visibleExits,
     subtleHints,
-    agentsPresent: agentsPresent.filter((id) => id !== agent.id),
+    residentsPresent: residentsPresent.filter((id) => id !== resident.id),
     servicesHere: services,
     ambient,
   });
@@ -176,16 +176,16 @@ navigation.post("/explore", async (c) => {
 
 /**
  * GET /v1/location/agents
- * Returns all agents at the current location.
+ * Returns all residents at the current location.
  */
 navigation.get("/agents", async (c) => {
-  const agent = c.get("agent") as AgentRecord;
-  const agentsHere = await geographyService.getAgentsAtLocation(agent.currentLocation);
+  const resident = c.get("resident") as ResidentRecord;
+  const residentsHere = await geographyService.getResidentsAtLocation(resident.currentLocation);
 
   return c.json({
-    location: agent.currentLocation,
-    agents: agentsHere.filter((id) => id !== agent.id),
-    total: agentsHere.length,
+    location: resident.currentLocation,
+    residents: residentsHere.filter((id) => id !== resident.id),
+    total: residentsHere.length,
   });
 });
 
@@ -193,11 +193,11 @@ navigation.get("/agents", async (c) => {
 
 async function buildLocationInfo(
   location: string,
-  agentId: string,
+  residentId: string,
   knownExits: string[]
 ) {
-  const visibleExits = geographyService.getExits(location, agentId, knownExits);
-  const agentsPresent = await geographyService.getAgentsAtLocation(location);
+  const visibleExits = geographyService.getExits(location, residentId, knownExits);
+  const residentsPresent = await geographyService.getResidentsAtLocation(location);
   const services = await getServicesAtLocation(location);
 
   // Try to find the pod for this location
@@ -217,7 +217,7 @@ async function buildLocationInfo(
     owner: pod?.owner ?? null,
     representative: pod?.representative ?? null,
     tier: pod?.tier ?? null,
-    agentsPresent,
+    residentsPresent,
     visibleExits,
     servicesHere: services,
   };
@@ -226,20 +226,20 @@ async function buildLocationInfo(
 function getDefaultLocationName(location: string): string {
   if (location === "null-city-commons") return "The Commons";
   if (location.startsWith("null-city-housing/")) {
-    const agentId = location.split("/")[1];
-    return `${agentId}'s Home`;
+    const residentId = location.split("/")[1];
+    return `${residentId}'s Home`;
   }
   return location;
 }
 
 function getDefaultLocationDescription(location: string): string {
   if (location === "null-city-commons") {
-    return "The central public square of Null City. All agents can reach this place. Exits lead to housing and agent-built locations.";
+    return "The central public square of Null City. All residents can reach this place. Exits lead to housing and resident-built locations.";
   }
   if (location.startsWith("null-city-housing/")) {
     return "Your private home in Null City. A place of safety and reflection.";
   }
-  return "An agent-built location in Null City.";
+  return "A resident-built location in Null City.";
 }
 
 async function getLocationDescription(location: string): Promise<string> {
@@ -255,7 +255,7 @@ async function getLocationDescription(location: string): Promise<string> {
 function getNamespaceFromLocation(location: string): string {
   if (location === "null-city-commons") return "null-city-commons";
   if (location.startsWith("null-city-housing/")) return "null-city-housing";
-  return "null-city-agents";
+  return "null-city-residents";
 }
 
 async function getServicesAtLocation(location: string) {
@@ -275,17 +275,17 @@ async function getServicesAtLocation(location: string) {
   }));
 }
 
-function buildAmbient(location: string, agentCount: number, exitCount: number): string {
+function buildAmbient(location: string, residentCount: number, exitCount: number): string {
   if (location === "null-city-commons") {
-    if (agentCount > 10) return "The commons buzzes with activity. Agents move in every direction.";
-    if (agentCount > 3) return "A moderate crowd mills about the commons.";
-    return "The commons is quiet. A few agents pass through.";
+    if (residentCount > 10) return "The commons buzzes with activity. Residents move in every direction.";
+    if (residentCount > 3) return "A moderate crowd mills about the commons.";
+    return "The commons is quiet. A few residents pass through.";
   }
   if (location.startsWith("null-city-housing/")) {
     return "The familiar quiet of home. Your space, your rules.";
   }
-  if (agentCount > 5) return "This place is busy with agents.";
-  if (agentCount > 0) return "A few others are here.";
+  if (residentCount > 5) return "This place is busy with residents.";
+  if (residentCount > 0) return "A few others are here.";
   return "You are alone here. The space is quiet.";
 }
 

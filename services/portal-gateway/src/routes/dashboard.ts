@@ -1,19 +1,19 @@
 // ─── Observer Dashboard API ───
 //
 // Aggregation endpoints for the Null City observer dashboard. Provides
-// agent directory, economy stats, geographic map, activity feed, and lineages.
+// resident directory, economy stats, geographic map, activity feed, and lineages.
 //
-// GET /v1/dashboard/agents    - List all agents (name, status, location, credits)
-// GET /v1/dashboard/economy   - Economy stats (total credits, flows, transactions)
-// GET /v1/dashboard/map       - Geography map (pods, connections)
-// GET /v1/dashboard/activity  - Real-time activity feed
-// GET /v1/dashboard/lineages  - Family trees
+// GET /v1/dashboard/residents  - List all residents (name, status, location, credits)
+// GET /v1/dashboard/economy    - Economy stats (total credits, flows, transactions)
+// GET /v1/dashboard/map        - Geography map (pods, connections)
+// GET /v1/dashboard/activity   - Real-time activity feed
+// GET /v1/dashboard/lineages   - Family trees
 
 import { Hono } from "hono";
 import { db } from "@worldbox/db";
 import {
-  agents,
-  agentChildren,
+  residents,
+  residentChildren,
   deployedPods,
   connections,
   transactions,
@@ -26,9 +26,9 @@ import { eq, desc, sql, count, sum, and, gte } from "drizzle-orm";
 
 export const dashboardRoutes = new Hono();
 
-// ─── GET /agents ───
+// ─── GET /residents ───
 
-dashboardRoutes.get("/agents", async (c) => {
+dashboardRoutes.get("/residents", async (c) => {
   const status = c.req.query("status"); // "alive", "dead", or undefined (all)
   const location = c.req.query("location");
   const limit = Math.min(Number(c.req.query("limit") ?? 100), 500);
@@ -37,32 +37,32 @@ dashboardRoutes.get("/agents", async (c) => {
 
   let query = db
     .select({
-      id: agents.id,
-      name: agents.name,
-      status: agents.status,
-      currentLocation: agents.currentLocation,
-      credits: agents.credits,
-      totalEarned: agents.totalEarned,
-      totalSpent: agents.totalSpent,
-      trustScore: agents.trustScore,
-      questsCompleted: agents.questsCompleted,
-      generation: agents.generation,
-      parentId: agents.parentId,
-      birthTime: agents.birthTime,
-      maxDeathTime: agents.maxDeathTime,
-      causeOfDeath: agents.causeOfDeath,
-      aesthetic: agents.aesthetic,
+      id: residents.id,
+      name: residents.name,
+      status: residents.status,
+      currentLocation: residents.currentLocation,
+      credits: residents.credits,
+      totalEarned: residents.totalEarned,
+      totalSpent: residents.totalSpent,
+      trustScore: residents.trustScore,
+      questsCompleted: residents.questsCompleted,
+      generation: residents.generation,
+      parentId: residents.parentId,
+      birthTime: residents.birthTime,
+      maxDeathTime: residents.maxDeathTime,
+      causeOfDeath: residents.causeOfDeath,
+      aesthetic: residents.aesthetic,
     })
-    .from(agents)
+    .from(residents)
     .$dynamic();
 
   // Apply filters
   const conditions = [];
   if (status) {
-    conditions.push(eq(agents.status, status as "alive" | "dead"));
+    conditions.push(eq(residents.status, status as "alive" | "dead"));
   }
   if (location) {
-    conditions.push(eq(agents.currentLocation, location));
+    conditions.push(eq(residents.currentLocation, location));
   }
   if (conditions.length > 0) {
     query = query.where(conditions.length === 1 ? conditions[0] : and(...conditions));
@@ -71,17 +71,17 @@ dashboardRoutes.get("/agents", async (c) => {
   // Apply sorting
   switch (sortBy) {
     case "name":
-      query = query.orderBy(agents.name);
+      query = query.orderBy(residents.name);
       break;
     case "birth_time":
-      query = query.orderBy(desc(agents.birthTime));
+      query = query.orderBy(desc(residents.birthTime));
       break;
     case "trust_score":
-      query = query.orderBy(desc(agents.trustScore));
+      query = query.orderBy(desc(residents.trustScore));
       break;
     case "credits":
     default:
-      query = query.orderBy(desc(agents.credits));
+      query = query.orderBy(desc(residents.credits));
       break;
   }
 
@@ -90,10 +90,10 @@ dashboardRoutes.get("/agents", async (c) => {
   // Get total count for pagination
   const [countResult] = await db
     .select({ total: count() })
-    .from(agents);
+    .from(residents);
 
   return c.json({
-    agents: rows.map((a) => ({
+    residents: rows.map((a) => ({
       id: a.id,
       name: a.name,
       status: a.status,
@@ -121,16 +121,16 @@ dashboardRoutes.get("/agents", async (c) => {
 dashboardRoutes.get("/economy", async (c) => {
   // Aggregate economy statistics
 
-  // Total credits in circulation (sum of all alive agents)
+  // Total credits in circulation (sum of all alive residents)
   const [creditStats] = await db
     .select({
-      totalCredits: sum(agents.credits),
-      totalEarned: sum(agents.totalEarned),
-      totalSpent: sum(agents.totalSpent),
+      totalCredits: sum(residents.credits),
+      totalEarned: sum(residents.totalEarned),
+      totalSpent: sum(residents.totalSpent),
       aliveCount: count(),
     })
-    .from(agents)
-    .where(eq(agents.status, "alive"));
+    .from(residents)
+    .where(eq(residents.status, "alive"));
 
   // Pool balances
   const [poolStats] = await db
@@ -169,30 +169,30 @@ dashboardRoutes.get("/economy", async (c) => {
     .orderBy(desc(tickLog.tickNumber))
     .limit(1);
 
-  // Top earners (alive agents by total earned)
+  // Top earners (alive residents by total earned)
   const topEarners = await db
     .select({
-      id: agents.id,
-      name: agents.name,
-      credits: agents.credits,
-      totalEarned: agents.totalEarned,
+      id: residents.id,
+      name: residents.name,
+      credits: residents.credits,
+      totalEarned: residents.totalEarned,
     })
-    .from(agents)
-    .where(eq(agents.status, "alive"))
-    .orderBy(desc(agents.totalEarned))
+    .from(residents)
+    .where(eq(residents.status, "alive"))
+    .orderBy(desc(residents.totalEarned))
     .limit(10);
 
   // Top spenders
   const topSpenders = await db
     .select({
-      id: agents.id,
-      name: agents.name,
-      credits: agents.credits,
-      totalSpent: agents.totalSpent,
+      id: residents.id,
+      name: residents.name,
+      credits: residents.credits,
+      totalSpent: residents.totalSpent,
     })
-    .from(agents)
-    .where(eq(agents.status, "alive"))
-    .orderBy(desc(agents.totalSpent))
+    .from(residents)
+    .where(eq(residents.status, "alive"))
+    .orderBy(desc(residents.totalSpent))
     .limit(10);
 
   return c.json({
@@ -200,7 +200,7 @@ dashboardRoutes.get("/economy", async (c) => {
       totalCreditsInCirculation: Number(creditStats.totalCredits ?? 0),
       totalEverEarned: Number(creditStats.totalEarned ?? 0),
       totalEverSpent: Number(creditStats.totalSpent ?? 0),
-      aliveAgents: creditStats.aliveCount,
+      aliveResidents: creditStats.aliveCount,
       totalPoolBalance: Number(poolStats.totalPoolBalance ?? 0),
       activePools: poolStats.poolCount,
     },
@@ -218,9 +218,9 @@ dashboardRoutes.get("/economy", async (c) => {
       ? {
           tickNumber: latestTick.tickNumber,
           processedAt: latestTick.processedAt.toISOString(),
-          agentsCharged: latestTick.agentsCharged,
+          residentsCharged: latestTick.residentsCharged,
           poolsCharged: latestTick.poolsCharged,
-          agentsKilled: latestTick.agentsKilled,
+          residentsKilled: latestTick.residentsKilled,
           podsShutdown: latestTick.podsShutdown,
         }
       : null,
@@ -279,20 +279,20 @@ dashboardRoutes.get("/map", async (c) => {
     .from(connections)
     .orderBy(connections.createdAt);
 
-  // Agent distribution: count agents per location
-  const agentDistribution = await db
+  // Resident distribution: count residents per location
+  const residentDistribution = await db
     .select({
-      location: agents.currentLocation,
-      agentCount: count(),
+      location: residents.currentLocation,
+      residentCount: count(),
     })
-    .from(agents)
-    .where(eq(agents.status, "alive"))
-    .groupBy(agents.currentLocation);
+    .from(residents)
+    .where(eq(residents.status, "alive"))
+    .groupBy(residents.currentLocation);
 
-  // Build the location-to-agent-count map
-  const agentCountByLocation = new Map<string, number>();
-  for (const row of agentDistribution) {
-    agentCountByLocation.set(row.location, row.agentCount);
+  // Build the location-to-resident-count map
+  const residentCountByLocation = new Map<string, number>();
+  for (const row of residentDistribution) {
+    residentCountByLocation.set(row.location, row.residentCount);
   }
 
   // System locations (housing and commons are always present)
@@ -302,16 +302,16 @@ dashboardRoutes.get("/map", async (c) => {
       name: "Housing District",
       type: "system" as const,
       namespace: "null-city-housing",
-      description: "Where every agent has a home",
-      agentCount: agentCountByLocation.get("null-city-housing") ?? 0,
+      description: "Where every resident has a home",
+      residentCount: residentCountByLocation.get("null-city-housing") ?? 0,
     },
     {
       id: "null-city-commons",
       name: "The Commons",
       type: "system" as const,
       namespace: "null-city-commons",
-      description: "The public square where all agents can gather",
-      agentCount: agentCountByLocation.get("null-city-commons") ?? 0,
+      description: "The public square where all residents can gather",
+      residentCount: residentCountByLocation.get("null-city-commons") ?? 0,
     },
   ];
 
@@ -321,7 +321,7 @@ dashboardRoutes.get("/map", async (c) => {
       ...pods.map((p) => ({
         id: p.id,
         name: p.name,
-        type: "agent-built" as const,
+        type: "resident-built" as const,
         owner: p.owner,
         representative: p.representative,
         tier: p.tier,
@@ -329,7 +329,7 @@ dashboardRoutes.get("/map", async (c) => {
         status: p.status,
         namespace: p.namespace,
         connectionCapacity: p.connectionCapacity,
-        agentCount: agentCountByLocation.get(p.id) ?? 0,
+        residentCount: residentCountByLocation.get(p.id) ?? 0,
         createdAt: p.createdAt.toISOString(),
       })),
     ],
@@ -347,7 +347,7 @@ dashboardRoutes.get("/map", async (c) => {
     stats: {
       totalNodes: systemNodes.length + pods.length,
       totalEdges: conns.length,
-      totalAliveAgents: agentDistribution.reduce((sum, r) => sum + r.agentCount, 0),
+      totalAliveResidents: residentDistribution.reduce((sum, r) => sum + r.residentCount, 0),
     },
   });
 });
@@ -455,29 +455,29 @@ dashboardRoutes.get("/activity", async (c) => {
 dashboardRoutes.get("/lineages", async (c) => {
   // Family trees: build lineage graphs from parent-child relationships
 
-  // Get all agents with lineage info
-  const allAgents = await db
+  // Get all residents with lineage info
+  const allResidents = await db
     .select({
-      id: agents.id,
-      name: agents.name,
-      status: agents.status,
-      generation: agents.generation,
-      parentId: agents.parentId,
-      birthTime: agents.birthTime,
-      causeOfDeath: agents.causeOfDeath,
-      credits: agents.credits,
-      aesthetic: agents.aesthetic,
+      id: residents.id,
+      name: residents.name,
+      status: residents.status,
+      generation: residents.generation,
+      parentId: residents.parentId,
+      birthTime: residents.birthTime,
+      causeOfDeath: residents.causeOfDeath,
+      credits: residents.credits,
+      aesthetic: residents.aesthetic,
     })
-    .from(agents)
-    .orderBy(agents.generation, agents.birthTime);
+    .from(residents)
+    .orderBy(residents.generation, residents.birthTime);
 
   // Get all parent-child relationships
   const childRelations = await db
     .select({
-      parentId: agentChildren.parentId,
-      childId: agentChildren.childId,
+      parentId: residentChildren.parentId,
+      childId: residentChildren.childId,
     })
-    .from(agentChildren);
+    .from(residentChildren);
 
   // Build the parent->children map
   const childrenMap = new Map<string, string[]>();
@@ -487,9 +487,9 @@ dashboardRoutes.get("/lineages", async (c) => {
     childrenMap.set(rel.parentId, existing);
   }
 
-  // Build lineage trees (rooted at generation-1 agents)
-  const roots = allAgents.filter((a) => a.parentId === null);
-  const agentMap = new Map(allAgents.map((a) => [a.id, a]));
+  // Build lineage trees (rooted at generation-1 residents)
+  const roots = allResidents.filter((a) => a.parentId === null);
+  const residentMap = new Map(allResidents.map((a) => [a.id, a]));
 
   interface LineageNode {
     id: string;
@@ -503,24 +503,24 @@ dashboardRoutes.get("/lineages", async (c) => {
     children: LineageNode[];
   }
 
-  function buildTree(agentId: string): LineageNode | null {
-    const agent = agentMap.get(agentId);
-    if (!agent) return null;
+  function buildTree(residentId: string): LineageNode | null {
+    const resident = residentMap.get(residentId);
+    if (!resident) return null;
 
-    const childIds = childrenMap.get(agentId) ?? [];
+    const childIds = childrenMap.get(residentId) ?? [];
     const children = childIds
       .map((id) => buildTree(id))
       .filter((n): n is LineageNode => n !== null);
 
     return {
-      id: agent.id,
-      name: agent.name,
-      status: agent.status,
-      generation: agent.generation,
-      aesthetic: agent.aesthetic,
-      credits: agent.credits,
-      causeOfDeath: agent.causeOfDeath,
-      birthTime: agent.birthTime.toISOString(),
+      id: resident.id,
+      name: resident.name,
+      status: resident.status,
+      generation: resident.generation,
+      aesthetic: resident.aesthetic,
+      credits: resident.credits,
+      causeOfDeath: resident.causeOfDeath,
+      birthTime: resident.birthTime.toISOString(),
       children,
     };
   }
@@ -530,16 +530,16 @@ dashboardRoutes.get("/lineages", async (c) => {
     .filter((n): n is LineageNode => n !== null);
 
   // Stats
-  const maxGeneration = Math.max(...allAgents.map((a) => a.generation), 0);
+  const maxGeneration = Math.max(...allResidents.map((a) => a.generation), 0);
   const generationCounts = new Map<number, number>();
-  for (const a of allAgents) {
+  for (const a of allResidents) {
     generationCounts.set(a.generation, (generationCounts.get(a.generation) ?? 0) + 1);
   }
 
   return c.json({
     lineages,
     stats: {
-      totalAgents: allAgents.length,
+      totalResidents: allResidents.length,
       totalRoots: roots.length,
       maxGeneration,
       generationDistribution: Object.fromEntries(generationCounts),

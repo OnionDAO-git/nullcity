@@ -1,24 +1,24 @@
 import type { Context, Next } from "hono";
-import type { AgentRecord } from "./auth.js";
+import type { ResidentRecord } from "./auth.js";
 
 /**
  * Factory function that returns middleware enforcing location constraints.
  *
  * @param requiredLocations - A location string or array of location patterns.
  *   Special patterns:
- *   - "home" — matches `null-city-housing/{agentId}` (the agent's own home)
+ *   - "home" — matches `null-city-housing/{residentId}` (the resident's own home)
  *   - "null-city-commons" — the public commons
- *   - Any other string — exact match against agent's currentLocation
+ *   - Any other string — exact match against resident's currentLocation
  *   - Strings ending with "/*" — prefix match
  */
 export function requireLocation(requiredLocations: string | string[]) {
   const patterns = Array.isArray(requiredLocations) ? requiredLocations : [requiredLocations];
 
   return async (c: Context, next: Next) => {
-    const agent = c.get("agent") as AgentRecord;
-    const current = agent.currentLocation;
+    const resident = c.get("resident") as ResidentRecord;
+    const current = resident.currentLocation;
 
-    const allowed = patterns.some((pattern) => matchLocation(pattern, current, agent.id));
+    const allowed = patterns.some((pattern) => matchLocation(pattern, current, resident.id));
 
     if (!allowed) {
       return c.json(
@@ -37,12 +37,12 @@ export function requireLocation(requiredLocations: string | string[]) {
 }
 
 /**
- * Check if an agent's current location matches a required pattern.
+ * Check if a resident's current location matches a required pattern.
  */
-function matchLocation(pattern: string, current: string, agentId: string): boolean {
-  // Special "home" keyword matches the agent's own housing pod
+function matchLocation(pattern: string, current: string, residentId: string): boolean {
+  // Special "home" keyword matches the resident's own housing pod
   if (pattern === "home") {
-    return current === `null-city-housing/${agentId}`;
+    return current === `null-city-housing/${residentId}`;
   }
 
   // Wildcard prefix match: "null-city-housing/*" matches any housing pod

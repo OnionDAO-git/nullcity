@@ -3,8 +3,8 @@
 // POST /v1/portals/register     - Register a new portal station
 // GET  /v1/portals              - List active portals
 // GET  /v1/portals/:id/activity - Get recent activity for a portal's location
-// POST /v1/portals/:id/broadcast - Human broadcasts to portal's room
-// POST /v1/portals/:id/print    - Agent print request (rate limited)
+// POST /v1/portals/:id/broadcast - Visitor broadcasts to portal's room
+// POST /v1/portals/:id/print    - Resident print request (rate limited)
 
 import { Hono } from "hono";
 import { z } from "zod";
@@ -44,7 +44,7 @@ const broadcastSchema = z.object({
 });
 
 const printRequestSchema = z.object({
-  agentId: z.string().min(1),
+  residentId: z.string().min(1),
   content: z.string().min(1).max(10000),
   type: z.enum(["text", "image"]),
 });
@@ -259,7 +259,7 @@ portalRoutes.post("/:id/print", async (c) => {
 
   const printReq: PrintRequestEvent = {
     type: "print_request",
-    agentId: parsed.data.agentId,
+    residentId: parsed.data.residentId,
     content: parsed.data.content,
     printType: parsed.data.type,
   };
@@ -276,7 +276,7 @@ portalRoutes.post("/:id/print", async (c) => {
   return c.json({
     success: true,
     portalId,
-    agentId: parsed.data.agentId,
+    residentId: parsed.data.residentId,
     printType: parsed.data.type,
     timestamp: new Date().toISOString(),
   });

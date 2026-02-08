@@ -1,4 +1,4 @@
-export * from "./agent.js";
+export * from "./resident.js";
 export * from "./geography.js";
 export * from "./economy.js";
 export * from "./mesh.js";
@@ -7,5 +7,5 @@ export * from "./social.js";
 export * from "./api.js";
 export * from "./events.js";
 export * from "./framework.js";
-export * from "./human.js";
+export * from "./visitor.js";
 export * from "./caddr.js";

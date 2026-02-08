@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
-import type { AgentRecord } from "../middleware/auth.js";
+import type { ResidentRecord } from "../middleware/auth.js";
 import { POD_TIERS } from "@worldbox/types";
 import type { PodTier, ConnectionVisibility } from "@worldbox/types";
 import * as buildingService from "../services/building.js";
@@ -44,12 +44,12 @@ workshopsRouter.post(
     })
   ),
   async (c) => {
-    const agent = c.get("agent") as AgentRecord;
+    const resident = c.get("resident") as ResidentRecord;
     const body = c.req.valid("json");
 
     const workshop = buildingService.createWorkshop({
       name: body.name,
-      owner: agent.id,
+      owner: resident.id,
       tier: body.tier as PodTier,
       access: body.access,
       representative: body.representative,
@@ -84,7 +84,7 @@ workshopsRouter.post(
     })
   ),
   async (c) => {
-    const agent = c.get("agent") as AgentRecord;
+    const resident = c.get("resident") as ResidentRecord;
     const workshopId = c.req.param("id");
     const { files } = c.req.valid("json");
 
@@ -93,7 +93,7 @@ workshopsRouter.post(
       return c.json({ error: "not_found", message: `Workshop '${workshopId}' not found` }, 404);
     }
 
-    if (workshop.owner !== agent.id && !workshop.access.includes(agent.id)) {
+    if (workshop.owner !== resident.id && !workshop.access.includes(resident.id)) {
       return c.json({ error: "forbidden", message: "You do not have access to this workshop" }, 403);
     }
 
@@ -114,7 +114,7 @@ workshopsRouter.post(
  * GET /v1/workshops/:id/code
  */
 workshopsRouter.get("/:id/code", async (c) => {
-  const agent = c.get("agent") as AgentRecord;
+  const resident = c.get("resident") as ResidentRecord;
   const workshopId = c.req.param("id");
 
   const workshop = buildingService.getWorkshop(workshopId);
@@ -122,7 +122,7 @@ workshopsRouter.get("/:id/code", async (c) => {
     return c.json({ error: "not_found", message: `Workshop '${workshopId}' not found` }, 404);
   }
 
-  if (workshop.owner !== agent.id && !workshop.access.includes(agent.id)) {
+  if (workshop.owner !== resident.id && !workshop.access.includes(resident.id)) {
     return c.json({ error: "forbidden", message: "You do not have access to this workshop" }, 403);
   }
 
@@ -148,7 +148,7 @@ workshopsRouter.post(
       .optional()
   ),
   async (c) => {
-    const agent = c.get("agent") as AgentRecord;
+    const resident = c.get("resident") as ResidentRecord;
     const workshopId = c.req.param("id");
     const body = c.req.valid("json");
 
@@ -157,7 +157,7 @@ workshopsRouter.post(
       return c.json({ error: "not_found", message: `Workshop '${workshopId}' not found` }, 404);
     }
 
-    if (workshop.owner !== agent.id) {
+    if (workshop.owner !== resident.id) {
       return c.json({ error: "forbidden", message: "Only the workshop owner can run code" }, 403);
     }
 
@@ -213,17 +213,17 @@ deployRouter.post(
     })
   ),
   async (c) => {
-    const agent = c.get("agent") as AgentRecord;
+    const resident = c.get("resident") as ResidentRecord;
     const body = c.req.valid("json");
 
     const tierSpec = POD_TIERS[body.tier as PodTier];
 
     const totalNeeded = tierSpec.deployCost + body.funding.initialCredits;
-    if (agent.credits < totalNeeded) {
+    if (resident.credits < totalNeeded) {
       return c.json(
         {
           error: "insufficient_credits",
-          message: `Deploying requires at least ${totalNeeded} credits (deploy: ${tierSpec.deployCost}, funding: ${body.funding.initialCredits}). You have ${agent.credits}.`,
+          message: `Deploying requires at least ${totalNeeded} credits (deploy: ${tierSpec.deployCost}, funding: ${body.funding.initialCredits}). You have ${resident.credits}.`,
         },
         402
       );
@@ -231,7 +231,7 @@ deployRouter.post(
 
     const result = await buildingService.deploy({
       workshopId: body.source,
-      deployerId: agent.id,
+      deployerId: resident.id,
       name: body.name,
       tier: body.tier as PodTier,
       description: body.description,

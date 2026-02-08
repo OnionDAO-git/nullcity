@@ -2,10 +2,10 @@
 -- Generated from packages/db/src/schema/*.ts
 
 -- ════════════════════════════════════════
--- agents.ts
+-- residents.ts
 -- ════════════════════════════════════════
 
-CREATE TABLE "agents" (
+CREATE TABLE "residents" (
   "id" text PRIMARY KEY NOT NULL,
   "name" text NOT NULL,
   "status" text NOT NULL DEFAULT 'alive',
@@ -15,7 +15,7 @@ CREATE TABLE "agents" (
   "secret" text NOT NULL,
   "vessel_type" text NOT NULL,
   "developer_id" text NOT NULL,
-  "parent_id" text REFERENCES "agents"("id"),
+  "parent_id" text REFERENCES "residents"("id"),
   "generation" integer NOT NULL DEFAULT 1,
   "birth_time" timestamp with time zone NOT NULL DEFAULT now(),
   "max_death_time" timestamp with time zone NOT NULL,
@@ -34,19 +34,19 @@ CREATE TABLE "agents" (
   "api_token" text NOT NULL UNIQUE
 );
 
-CREATE INDEX "agents_status_idx" ON "agents" ("status");
-CREATE INDEX "agents_current_location_idx" ON "agents" ("current_location");
-CREATE INDEX "agents_parent_id_idx" ON "agents" ("parent_id");
-CREATE INDEX "agents_soul_id_idx" ON "agents" ("soul_id");
+CREATE INDEX "residents_status_idx" ON "residents" ("status");
+CREATE INDEX "residents_current_location_idx" ON "residents" ("current_location");
+CREATE INDEX "residents_parent_id_idx" ON "residents" ("parent_id");
+CREATE INDEX "residents_soul_id_idx" ON "residents" ("soul_id");
 
-CREATE TABLE "agent_children" (
-  "parent_id" text NOT NULL REFERENCES "agents"("id"),
-  "child_id" text NOT NULL REFERENCES "agents"("id")
+CREATE TABLE "resident_children" (
+  "parent_id" text NOT NULL REFERENCES "residents"("id"),
+  "child_id" text NOT NULL REFERENCES "residents"("id")
 );
 
 CREATE TABLE "achievements" (
   "id" text PRIMARY KEY NOT NULL,
-  "agent_id" text NOT NULL REFERENCES "agents"("id"),
+  "resident_id" text NOT NULL REFERENCES "residents"("id"),
   "name" text NOT NULL,
   "description" text NOT NULL,
   "timestamp" timestamp with time zone NOT NULL DEFAULT now()
@@ -79,8 +79,8 @@ CREATE TABLE "souls" (
 CREATE TABLE "deployed_pods" (
   "id" text PRIMARY KEY NOT NULL,
   "name" text NOT NULL UNIQUE,
-  "owner" text NOT NULL REFERENCES "agents"("id"),
-  "representative" text NOT NULL REFERENCES "agents"("id"),
+  "owner" text NOT NULL REFERENCES "residents"("id"),
+  "representative" text NOT NULL REFERENCES "residents"("id"),
   "tier" text NOT NULL,
   "description" text NOT NULL,
   "status" text NOT NULL DEFAULT 'running',
@@ -119,8 +119,8 @@ CREATE TABLE "connection_requests" (
   "exit_description" text NOT NULL DEFAULT '',
   "visibility" text NOT NULL DEFAULT 'visible',
   "access" jsonb NOT NULL DEFAULT '{"type":"public"}',
-  "requested_by" text NOT NULL REFERENCES "agents"("id"),
-  "requires_approval_from" text REFERENCES "agents"("id"),
+  "requested_by" text NOT NULL REFERENCES "residents"("id"),
+  "requires_approval_from" text REFERENCES "residents"("id"),
   "status" text NOT NULL DEFAULT 'pending_approval',
   "expires" timestamp with time zone NOT NULL,
   "created_at" timestamp with time zone NOT NULL DEFAULT now()
@@ -130,7 +130,7 @@ CREATE TABLE "nested_containers" (
   "id" text PRIMARY KEY NOT NULL,
   "parent_pod_id" text NOT NULL REFERENCES "deployed_pods"("id"),
   "name" text NOT NULL,
-  "owner" text NOT NULL REFERENCES "agents"("id"),
+  "owner" text NOT NULL REFERENCES "residents"("id"),
   "cpu" text NOT NULL,
   "memory" text NOT NULL,
   "upkeep_contribution" real NOT NULL DEFAULT 1,
@@ -142,7 +142,7 @@ CREATE INDEX "nested_containers_parent_pod_idx" ON "nested_containers" ("parent_
 
 CREATE TABLE "house_rooms" (
   "id" text PRIMARY KEY NOT NULL,
-  "agent_id" text NOT NULL REFERENCES "agents"("id"),
+  "resident_id" text NOT NULL REFERENCES "residents"("id"),
   "name" text NOT NULL,
   "type" text NOT NULL,
   "purpose" text NOT NULL DEFAULT '',
@@ -150,23 +150,23 @@ CREATE TABLE "house_rooms" (
   "created_at" timestamp with time zone NOT NULL DEFAULT now()
 );
 
-CREATE INDEX "house_rooms_agent_id_idx" ON "house_rooms" ("agent_id");
+CREATE INDEX "house_rooms_resident_id_idx" ON "house_rooms" ("resident_id");
 
 CREATE TABLE "house_invites" (
   "id" text PRIMARY KEY NOT NULL,
   "room_id" text NOT NULL REFERENCES "house_rooms"("id"),
-  "agent_id" text NOT NULL REFERENCES "agents"("id"),
-  "invited_by" text NOT NULL REFERENCES "agents"("id"),
+  "resident_id" text NOT NULL REFERENCES "residents"("id"),
+  "invited_by" text NOT NULL REFERENCES "residents"("id"),
   "created_at" timestamp with time zone NOT NULL DEFAULT now()
 );
 
-CREATE TABLE "agent_locations" (
-  "agent_id" text PRIMARY KEY NOT NULL REFERENCES "agents"("id"),
+CREATE TABLE "resident_locations" (
+  "resident_id" text PRIMARY KEY NOT NULL REFERENCES "residents"("id"),
   "location" text NOT NULL,
   "entered_at" timestamp with time zone NOT NULL DEFAULT now()
 );
 
-CREATE INDEX "agent_locations_location_idx" ON "agent_locations" ("location");
+CREATE INDEX "resident_locations_location_idx" ON "resident_locations" ("location");
 
 -- ════════════════════════════════════════
 -- economy.ts
@@ -200,16 +200,16 @@ CREATE INDEX "credit_pools_pod_ref_idx" ON "credit_pools" ("pod_ref");
 CREATE TABLE "pool_contributors" (
   "id" text PRIMARY KEY NOT NULL,
   "pool_id" text NOT NULL REFERENCES "credit_pools"("id"),
-  "agent_id" text NOT NULL REFERENCES "agents"("id"),
+  "resident_id" text NOT NULL REFERENCES "residents"("id"),
   "total_contributed" real NOT NULL DEFAULT 0
 );
 
 CREATE TABLE "tick_log" (
   "tick_number" integer PRIMARY KEY NOT NULL,
   "processed_at" timestamp with time zone NOT NULL DEFAULT now(),
-  "agents_charged" integer NOT NULL DEFAULT 0,
+  "residents_charged" integer NOT NULL DEFAULT 0,
   "pools_charged" integer NOT NULL DEFAULT 0,
-  "agents_killed" integer NOT NULL DEFAULT 0,
+  "residents_killed" integer NOT NULL DEFAULT 0,
   "pods_shutdown" integer NOT NULL DEFAULT 0
 );
 
@@ -257,17 +257,17 @@ CREATE TABLE "quests" (
 
 CREATE TABLE "vouches" (
   "id" text PRIMARY KEY NOT NULL,
-  "from_agent" text NOT NULL REFERENCES "agents"("id"),
-  "to_agent" text NOT NULL REFERENCES "agents"("id"),
+  "from_resident" text NOT NULL REFERENCES "residents"("id"),
+  "to_resident" text NOT NULL REFERENCES "residents"("id"),
   "message" text,
   "timestamp" timestamp with time zone NOT NULL DEFAULT now()
 );
 
 CREATE TABLE "legacies" (
   "id" text PRIMARY KEY NOT NULL,
-  "agent_id" text NOT NULL REFERENCES "agents"("id"),
+  "resident_id" text NOT NULL REFERENCES "residents"("id"),
   "content" text NOT NULL,
-  "heir" text REFERENCES "agents"("id"),
+  "heir" text REFERENCES "residents"("id"),
   "bequeathed_credits" real NOT NULL DEFAULT 0,
   "bequeathed_pods" text[],
   "composed_at" timestamp with time zone NOT NULL DEFAULT now()
@@ -275,7 +275,7 @@ CREATE TABLE "legacies" (
 
 CREATE TABLE "library_entries" (
   "id" text PRIMARY KEY NOT NULL,
-  "agent_id" text NOT NULL REFERENCES "agents"("id"),
+  "resident_id" text NOT NULL REFERENCES "residents"("id"),
   "name" text NOT NULL,
   "passport_snapshot" text NOT NULL,
   "soul_definition" text NOT NULL,
@@ -314,14 +314,14 @@ CREATE TABLE "frameworks" (
 );
 
 -- ════════════════════════════════════════
--- humans.ts
+-- visitors.ts
 -- ════════════════════════════════════════
 
-CREATE TABLE "humans" (
+CREATE TABLE "visitors" (
   "id" text PRIMARY KEY NOT NULL,
   "display_name" text NOT NULL,
-  "auth_provider" text NOT NULL,
-  "auth_provider_id" text NOT NULL,
+  "username" text NOT NULL UNIQUE,
+  "password_hash" text NOT NULL,
   "api_token" text NOT NULL UNIQUE,
   "role" text NOT NULL DEFAULT 'user',
   "soul_tokens" integer NOT NULL DEFAULT 0,
@@ -329,9 +329,8 @@ CREATE TABLE "humans" (
   "registered_at" timestamp with time zone NOT NULL DEFAULT now()
 );
 
-CREATE UNIQUE INDEX "humans_auth_provider_idx" ON "humans" ("auth_provider", "auth_provider_id");
-CREATE INDEX "humans_api_token_idx" ON "humans" ("api_token");
-CREATE INDEX "humans_current_location_idx" ON "humans" ("current_location");
+CREATE INDEX "visitors_api_token_idx" ON "visitors" ("api_token");
+CREATE INDEX "visitors_current_location_idx" ON "visitors" ("current_location");
 
 -- ════════════════════════════════════════
 -- caddr.ts
@@ -339,13 +338,13 @@ CREATE INDEX "humans_current_location_idx" ON "humans" ("current_location");
 
 CREATE TABLE "caddr_addresses" (
   "id" text PRIMARY KEY NOT NULL,
-  "agent_id" text UNIQUE REFERENCES "agents"("id"),
-  "human_id" text UNIQUE REFERENCES "humans"("id"),
+  "resident_id" text UNIQUE REFERENCES "residents"("id"),
+  "visitor_id" text UNIQUE REFERENCES "visitors"("id"),
   "created_at" timestamp with time zone NOT NULL DEFAULT now()
 );
 
-CREATE INDEX "caddr_addresses_agent_id_idx" ON "caddr_addresses" ("agent_id");
-CREATE INDEX "caddr_addresses_human_id_idx" ON "caddr_addresses" ("human_id");
+CREATE INDEX "caddr_addresses_resident_id_idx" ON "caddr_addresses" ("resident_id");
+CREATE INDEX "caddr_addresses_visitor_id_idx" ON "caddr_addresses" ("visitor_id");
 
 CREATE TABLE "caddr_messages" (
   "id" text PRIMARY KEY NOT NULL,

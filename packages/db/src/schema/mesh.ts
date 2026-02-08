@@ -1,5 +1,4 @@
 import { pgTable, text, timestamp, boolean } from "drizzle-orm/pg-core";
-import { agents } from "./agents.js";
 
 export const messages = pgTable("messages", {
   id: text("id").primaryKey(),

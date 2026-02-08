@@ -7,11 +7,11 @@ import type { EventBus } from "@worldbox/events";
 import { SUBJECTS } from "@worldbox/events";
 import type {
   NullCityEvent,
-  AgentMovedEvent,
+  ResidentMovedEvent,
   MessageBroadcastEvent,
   MessageDirectEvent,
-  AgentBornEvent,
-  AgentDiedEvent,
+  ResidentBornEvent,
+  ResidentDiedEvent,
   TransactionEvent,
   PodDeployedEvent,
   PodShutdownEvent,
@@ -25,13 +25,13 @@ import {
   getPortalsAtLocation,
   getConnectedPortals,
   getDashboardConnections,
-  getHumanConnection,
+  getVisitorConnection,
   type PortalSessionData,
 } from "../services/portal.js";
 import type {
   RoomMessageEvent,
-  AgentEnteredEvent,
-  AgentLeftEvent,
+  ResidentEnteredEvent,
+  ResidentLeftEvent,
   ActivityUpdateEvent,
   ServerMessage,
 } from "./portal-session.js";
@@ -80,33 +80,33 @@ export function broadcastToAll(message: ServerMessage): void {
   broadcastToDashboards(message);
 }
 
-function sendToHuman(humanId: string, message: ServerMessage): void {
-  const ws = getHumanConnection(humanId);
+function sendToVisitor(visitorId: string, message: ServerMessage): void {
+  const ws = getVisitorConnection(visitorId);
   if (ws) {
     try {
       ws.send(JSON.stringify(message));
     } catch (err) {
-      console.error(`[events] Error sending to human ${humanId}:`, err);
+      console.error(`[events] Error sending to visitor ${visitorId}:`, err);
     }
   }
 }
 
 // ─── Event Handlers ───
 
-function handleAgentMoved(event: AgentMovedEvent): void {
-  // Notify the location the agent left
-  const leftMsg: AgentLeftEvent = {
-    type: "agent_left",
-    agentId: event.agentId,
-    name: event.agentId, // name lookup would require DB query; use ID as fallback
+function handleResidentMoved(event: ResidentMovedEvent): void {
+  // Notify the location the resident left
+  const leftMsg: ResidentLeftEvent = {
+    type: "resident_left",
+    residentId: event.residentId,
+    name: event.residentId, // name lookup would require DB query; use ID as fallback
   };
   broadcastToLocation(event.from, leftMsg);
 
-  // Notify the location the agent entered
-  const enteredMsg: AgentEnteredEvent = {
-    type: "agent_entered",
-    agentId: event.agentId,
-    name: event.agentId,
+  // Notify the location the resident entered
+  const enteredMsg: ResidentEnteredEvent = {
+    type: "resident_entered",
+    residentId: event.residentId,
+    name: event.residentId,
   };
   broadcastToLocation(event.to, enteredMsg);
 
@@ -134,9 +134,9 @@ function handleMessageBroadcast(event: MessageBroadcastEvent): void {
 }
 
 function handleMessageDirect(event: MessageDirectEvent): void {
-  // If the recipient is a human, forward to them
-  if (event.to.startsWith("human-")) {
-    sendToHuman(event.to, {
+  // If the recipient is a visitor, forward to them
+  if (event.to.startsWith("visitor-")) {
+    sendToVisitor(event.to, {
       type: "room_message",
       from: event.from,
       content: event.content,
@@ -144,7 +144,7 @@ function handleMessageDirect(event: MessageDirectEvent): void {
     });
   }
 
-  // If the sender is a human, also visible in activity
+  // If the sender is a visitor, also visible in activity
   broadcastToDashboards({
     type: "activity_update",
     event,
@@ -168,8 +168,8 @@ export async function initEventForwarding(eventBus: EventBus): Promise<void> {
     "city.>",
     (event) => {
       switch (event.type) {
-        case "agent.moved":
-          handleAgentMoved(event as AgentMovedEvent);
+        case "resident.moved":
+          handleResidentMoved(event as ResidentMovedEvent);
           break;
         case "message.broadcast":
           handleMessageBroadcast(event as MessageBroadcastEvent);
@@ -179,8 +179,8 @@ export async function initEventForwarding(eventBus: EventBus): Promise<void> {
           break;
 
         // All other events get forwarded to dashboards
-        case "agent.born":
-        case "agent.died":
+        case "resident.born":
+        case "resident.died":
         case "transaction.completed":
         case "pod.deployed":
         case "pod.shutdown":

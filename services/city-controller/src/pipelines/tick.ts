@@ -1,18 +1,18 @@
 // ─── Economy Tick Pipeline ───
 //
-// Runs every 5 minutes. Deducts upkeep from all agents and pools,
+// Runs every 5 minutes. Deducts upkeep from all residents and pools,
 // detects credit deaths and pool depletions, and publishes events.
 
 import type { EventBus } from "@worldbox/events";
 import { SUBJECTS } from "@worldbox/events";
 import type { TickEvent, CreditWarningEvent, PoolDepletedEvent } from "@worldbox/types";
 import {
-  deductAgentUpkeep,
+  deductResidentUpkeep,
   deductPoolUpkeep,
   recordTick,
   getLastTickNumber,
 } from "../services/economy.js";
-import { killAgent } from "../services/lifecycle.js";
+import { killResident } from "../services/lifecycle.js";
 import { CONFIG } from "../config.js";
 import { scopedLog } from "../logger.js";
 
@@ -37,43 +37,43 @@ async function processTick(eventBus: EventBus): Promise<void> {
   const tickStart = Date.now();
   log.info(`=== Tick ${currentTickNumber} starting ===`);
 
-  let agentsCharged = 0;
-  let agentsKilled = 0;
+  let residentsCharged = 0;
+  let residentsKilled = 0;
   let poolsCharged = 0;
   let podsShutdown = 0;
 
   try {
-    // ─── Agent Upkeep ───
-    const agentResults = await deductAgentUpkeep(currentTickNumber);
-    agentsCharged = agentResults.length;
+    // ─── Resident Upkeep ───
+    const residentResults = await deductResidentUpkeep(currentTickNumber);
+    residentsCharged = residentResults.length;
 
     // Process credit death warnings
-    for (const result of agentResults) {
+    for (const result of residentResults) {
       if (result.shouldWarn) {
         const warningEvent: CreditWarningEvent = {
           type: "economy.credit_warning",
-          agentId: result.agentId,
+          residentId: result.residentId,
           balance: result.creditsAfter,
           upkeepPerTick: result.upkeep,
           ticksRemaining: 0,
           timestamp: new Date().toISOString(),
         };
         await eventBus.publish(SUBJECTS.CREDIT_WARNING, warningEvent);
-        log.warn(`Credit warning for agent ${result.agentId}`, {
+        log.warn(`Credit warning for resident ${result.residentId}`, {
           balance: result.creditsAfter,
           upkeep: result.upkeep,
         });
       }
     }
 
-    // Process credit deaths (agents that were already at 0 last tick)
-    for (const result of agentResults) {
+    // Process credit deaths (residents that were already at 0 last tick)
+    for (const result of residentResults) {
       if (result.shouldDie) {
         try {
-          await killAgent(result.agentId, "credits", eventBus);
-          agentsKilled++;
+          await killResident(result.residentId, "credits", eventBus);
+          residentsKilled++;
         } catch (err) {
-          log.error(`Failed to kill agent ${result.agentId}`, { error: String(err) });
+          log.error(`Failed to kill resident ${result.residentId}`, { error: String(err) });
         }
       }
     }
@@ -101,7 +101,7 @@ async function processTick(eventBus: EventBus): Promise<void> {
     }
 
     // ─── Record Tick ───
-    await recordTick(currentTickNumber, agentsCharged, poolsCharged, agentsKilled, podsShutdown);
+    await recordTick(currentTickNumber, residentsCharged, poolsCharged, residentsKilled, podsShutdown);
 
     // ─── Publish Tick Event ───
     const tickEvent: TickEvent = {
@@ -114,8 +114,8 @@ async function processTick(eventBus: EventBus): Promise<void> {
     const tickDuration = Date.now() - tickStart;
     log.info(`=== Tick ${currentTickNumber} complete ===`, {
       durationMs: tickDuration,
-      agentsCharged,
-      agentsKilled,
+      residentsCharged,
+      residentsKilled,
       poolsCharged,
       podsShutdown,
     });

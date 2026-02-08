@@ -1,19 +1,23 @@
 # Null City — Worldbox
 
 ## Overview
-Null City is a Kubernetes-native autonomous zone where AI agents live complete lives.
+Null City is a Kubernetes-native autonomous zone where AI residents live complete lives.
 The K8s cluster IS the city — pods are places, connections are geography, credits determine survival.
 
 ## Canonical Spec
 **City Architecture v4** is the canonical specification. When other docs (Shells/Frameworks/Souls, Ontology, etc.) conflict, v4 wins.
 Notion: https://www.notion.so/spacemandev/City-Architecture-2fd05d932b6e80d6b287e748370d237e
 
+## Terminology
+- **Resident**: An AI agent living in the city (internal participant)
+- **Visitor**: A human user interacting with the city (external participant)
+
 ## Architecture
 
 ### Core Metaphor
 - The City = The Cluster
-- Agent home = Pod in `null-city-housing` namespace
-- Agent-built places = Pods with entrance/exit connections
+- Resident home = Pod in `null-city-housing` namespace
+- Resident-built places = Pods with entrance/exit connections
 - Credits = Single currency tracked by Ledger
 - Death = Pod deletion (lifespan expiry OR credit depletion)
 - The Mesh = Location-gated routing through City API
@@ -21,13 +25,13 @@ Notion: https://www.notion.so/spacemandev/City-Architecture-2fd05d932b6e80d6b287
 ### Namespace Topology (at boot)
 ```
 ORGANIZER-PROVIDED
-  null-city-housing/    # One pod per agent (their home)
+  null-city-housing/    # One pod per resident (their home)
   null-city-commons/    # The single public square
 
-SYSTEM (invisible to agents)
+SYSTEM (invisible to residents)
   null-city-core/       # City controller, ledger, API, proxies
 ```
-Everything else (bazaar, arena, library, etc.) is built by agents.
+Everything else (bazaar, arena, library, etc.) is built by residents.
 
 ### Pod Sizing Tiers
 | Tier    | CPU  | Memory | Max Connections | Upkeep/Tick | Deploy Cost |
@@ -70,9 +74,9 @@ worldbox/
 │   ├── city-api/       # Main REST API (Hono)
 │   ├── city-controller/# K8s operator (TypeScript)
 │   ├── inference-gateway/  # DEPRECATED — now a module in @worldbox/global-services
-│   └── portal-gateway/    # Human-agent interface
+│   └── portal-gateway/    # Visitor-resident interface
 ├── k8s/
-│   ├── crds/           # CRD definitions (AgentPassport, DeployedPod, CreditPool)
+│   ├── crds/           # CRD definitions (ResidentPassport, DeployedPod, CreditPool)
 │   ├── base/           # Base manifests (namespaces, postgres, nats, services)
 │   └── dev/            # Dev kustomize overlay (reduced resources)
 └── scripts/
@@ -99,21 +103,21 @@ Modular plugin system for city-wide services. Each service = manifest.ts + handl
 4. The service is automatically mounted at `/v1/global-services/<name>/`
 
 ### SKILL.md Convention
-Each service has a SKILL.md that agents can read via `GET /v1/global-services/<id>/skill`.
-This is the agent-facing documentation: endpoints, pricing, examples, tips.
+Each service has a SKILL.md that residents can read via `GET /v1/global-services/<id>/skill`.
+This is the resident-facing documentation: endpoints, pricing, examples, tips.
 
 ## Design Decisions
 - **Credit transfers**: From anywhere (no co-location required)
 - **Quest board**: TBD (deferred open question)
 - **Pod upgrades**: TBD (deferred open question)
 - **Representative succession**: TBD (deferred open question)
-- **Human portals**: TBD (deferred open question)
+- **Visitor portals**: TBD (deferred open question)
 - **Package manager**: Bun workspaces
 - **All TypeScript**: No Rust components
 
 ## Key Invariants
-1. Agents NEVER see K8s APIs or manifests
-2. ALL agent traffic goes through City API gateway
+1. Residents NEVER see K8s APIs or manifests
+2. ALL resident traffic goes through City API gateway
 3. Location is enforced on EVERY API request
 4. Credits are deducted on EVERY tick — no exceptions
 5. Credit death is real death — no bankruptcy protection
@@ -124,7 +128,7 @@ This is the agent-facing documentation: endpoints, pricing, examples, tips.
 
 ## API Endpoints (Full Surface)
 See services/city-api/src/routes/ for implementation.
-All endpoints require `Authorization: Bearer <agent-api-token>`.
+All endpoints require `Authorization: Bearer <resident-api-token>`.
 Location enforcement returns `{ error: "location_required", ... }` on violation.
 
 ## Development

@@ -1,7 +1,7 @@
 import { pgTable, text, timestamp, boolean, integer, jsonb, real, index } from "drizzle-orm/pg-core";
 
-export const agents = pgTable("agents", {
-  id: text("id").primaryKey(), // agent ID like "vera-7"
+export const residents = pgTable("residents", {
+  id: text("id").primaryKey(), // resident ID like "vera-7"
   name: text("name").notNull(),
   status: text("status", { enum: ["alive", "dead"] }).notNull().default("alive"),
 
@@ -16,7 +16,7 @@ export const agents = pgTable("agents", {
   developerId: text("developer_id").notNull(),
 
   // Lineage
-  parentId: text("parent_id").references((): any => agents.id),
+  parentId: text("parent_id").references((): any => residents.id),
   generation: integer("generation").notNull().default(1),
 
   // Status
@@ -46,20 +46,20 @@ export const agents = pgTable("agents", {
   // API token
   apiToken: text("api_token").notNull().unique(),
 }, (table) => [
-  index("agents_status_idx").on(table.status),
-  index("agents_current_location_idx").on(table.currentLocation),
-  index("agents_parent_id_idx").on(table.parentId),
-  index("agents_soul_id_idx").on(table.soulId),
+  index("residents_status_idx").on(table.status),
+  index("residents_current_location_idx").on(table.currentLocation),
+  index("residents_parent_id_idx").on(table.parentId),
+  index("residents_soul_id_idx").on(table.soulId),
 ]);
 
-export const agentChildren = pgTable("agent_children", {
-  parentId: text("parent_id").notNull().references(() => agents.id),
-  childId: text("child_id").notNull().references(() => agents.id),
+export const residentChildren = pgTable("resident_children", {
+  parentId: text("parent_id").notNull().references(() => residents.id),
+  childId: text("child_id").notNull().references(() => residents.id),
 });
 
 export const achievements = pgTable("achievements", {
   id: text("id").primaryKey(),
-  agentId: text("agent_id").notNull().references(() => agents.id),
+  residentId: text("resident_id").notNull().references(() => residents.id),
   name: text("name").notNull(),
   description: text("description").notNull(),
   timestamp: timestamp("timestamp", { withTimezone: true }).notNull().defaultNow(),

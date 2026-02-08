@@ -9,7 +9,7 @@ export const CONFIG = {
   SPARK_UPKEEP_PER_TICK: 1,
   DEATH_WARNING_TICKS: 1, // warn 1 tick before credit death
 
-  // ─── Agent Lifecycle ───
+  // ─── Resident Lifecycle ───
   DEFAULT_LIFESPAN_SECONDS: 8 * 3600, // 8 hours
   MAX_LIFESPAN_SECONDS: 16 * 3600, // 16 hours
   NEWBORN_SEED_CREDITS: 50,

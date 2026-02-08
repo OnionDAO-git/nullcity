@@ -2,8 +2,8 @@ import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
-import { db, agents, agentLocations } from "@worldbox/db";
-import type { AgentRecord } from "../middleware/auth.js";
+import { db, residents, residentLocations } from "@worldbox/db";
+import type { ResidentRecord } from "../middleware/auth.js";
 import { requireCredits } from "../middleware/credits.js";
 import { ECONOMY } from "@worldbox/types";
 import * as meshService from "../services/mesh.js";
@@ -14,7 +14,7 @@ const mesh = new Hono();
 
 /**
  * POST /v1/mesh/broadcast
- * Broadcast a message to all agents at the same location.
+ * Broadcast a message to all residents at the same location.
  * Free. Location-gated (must be somewhere, obviously).
  */
 mesh.post(
@@ -26,23 +26,23 @@ mesh.post(
     })
   ),
   async (c) => {
-    const agent = c.get("agent") as AgentRecord;
+    const resident = c.get("resident") as ResidentRecord;
     const { content } = c.req.valid("json");
 
     const messageId = await meshService.broadcast(
-      agent.id,
-      agent.currentLocation,
+      resident.id,
+      resident.currentLocation,
       content
     );
 
-    return c.json({ success: true, messageId, location: agent.currentLocation });
+    return c.json({ success: true, messageId, location: resident.currentLocation });
   }
 );
 
 /**
  * POST /v1/mesh/whisper
- * Whisper a message to a specific agent at the same location.
- * Free. Target agent must be at the same location.
+ * Whisper a message to a specific resident at the same location.
+ * Free. Target resident must be at the same location.
  */
 mesh.post(
   "/whisper",
@@ -54,38 +54,38 @@ mesh.post(
     })
   ),
   async (c) => {
-    const agent = c.get("agent") as AgentRecord;
+    const resident = c.get("resident") as ResidentRecord;
     const { to, content } = c.req.valid("json");
 
-    // Verify target agent exists
+    // Verify target resident exists
     const [target] = await db
-      .select({ id: agents.id, status: agents.status, currentLocation: agents.currentLocation })
-      .from(agents)
-      .where(eq(agents.id, to));
+      .select({ id: residents.id, status: residents.status, currentLocation: residents.currentLocation })
+      .from(residents)
+      .where(eq(residents.id, to));
 
     if (!target) {
-      return c.json({ error: "not_found", message: `Agent '${to}' not found` }, 404);
+      return c.json({ error: "not_found", message: `Resident '${to}' not found` }, 404);
     }
 
     if (target.status === "dead") {
-      return c.json({ error: "invalid_target", message: `Agent '${to}' is dead` }, 400);
+      return c.json({ error: "invalid_target", message: `Resident '${to}' is dead` }, 400);
     }
 
     // Verify target is at the same location
-    if (target.currentLocation !== agent.currentLocation) {
+    if (target.currentLocation !== resident.currentLocation) {
       return c.json(
         {
           error: "not_co_located",
-          message: `Agent '${to}' is not at your current location. Whispers require co-location.`,
+          message: `Resident '${to}' is not at your current location. Whispers require co-location.`,
         },
         400
       );
     }
 
     const messageId = await meshService.whisper(
-      agent.id,
+      resident.id,
       to,
-      agent.currentLocation,
+      resident.currentLocation,
       content
     );
 
@@ -108,12 +108,12 @@ mesh.post(
   ),
   requireCredits(ECONOMY.SHOUT_COST),
   async (c) => {
-    const agent = c.get("agent") as AgentRecord;
+    const resident = c.get("resident") as ResidentRecord;
     const { content } = c.req.valid("json");
 
     // Deduct shout cost
     const deductResult = await economyService.deduct(
-      agent.id,
+      resident.id,
       ECONOMY.SHOUT_COST,
       "shout_cost",
       "Shout message"
@@ -127,12 +127,12 @@ mesh.post(
     }
 
     // Get adjacent locations from the graph
-    const exits = geographyService.getExits(agent.currentLocation, agent.id, agent.knownExits ?? []);
+    const exits = geographyService.getExits(resident.currentLocation, resident.id, resident.knownExits ?? []);
     const adjacentLocations = exits.map((exit) => exit.targetPod);
 
     const messageId = await meshService.shout(
-      agent.id,
-      agent.currentLocation,
+      resident.id,
+      resident.currentLocation,
       content,
       adjacentLocations
     );
@@ -141,7 +141,7 @@ mesh.post(
       success: true,
       messageId,
       cost: ECONOMY.SHOUT_COST,
-      reachedLocations: [agent.currentLocation, ...adjacentLocations],
+      reachedLocations: [resident.currentLocation, ...adjacentLocations],
     });
   }
 );

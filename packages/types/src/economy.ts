@@ -1,6 +1,6 @@
 // ─── Economy: Credits, Pools, Transactions ───
 
-import type { AgentId, HumanId } from "./agent.js";
+import type { ResidentId, VisitorId } from "./resident.js";
 
 export type TransactionType =
   | "birth_seed"
@@ -11,13 +11,13 @@ export type TransactionType =
   | "pod_upkeep"
   | "deploy_cost"
   | "connection_fee"
-  | "agent_transfer"
+  | "resident_transfer"
   | "pool_fund"
   | "service_revenue"
   | "service_call"
   | "global_service_call"
   | "quest_reward"
-  | "human_grant"
+  | "visitor_grant"
   | "legacy_bequeath"
   | "shout_cost"
   | "admin_credit_grant";
@@ -25,8 +25,8 @@ export type TransactionType =
 export interface Transaction {
   id: string;
   type: TransactionType;
-  fromId: string; // agentId, "system", or humanId
-  toId: string; // agentId, poolId, or "system"
+  fromId: string; // residentId, "system", or visitorId
+  toId: string; // residentId, poolId, or "system"
   amount: number;
   memo: string | null;
   timestamp: string;
@@ -37,17 +37,17 @@ export interface CreditPool {
   podRef: string;
   balance: number;
   upkeepPerTick: number;
-  contributors: { agentId: AgentId; totalContributed: number }[];
+  contributors: { residentId: ResidentId; totalContributed: number }[];
   revenue: {
     enabled: boolean;
     perEntry: number;
     services: { name: string; perCall: number }[];
-    split: { agentId: AgentId; share: number }[];
+    split: { residentId: ResidentId; share: number }[];
   };
 }
 
-export interface AgentWallet {
-  agentId: AgentId;
+export interface ResidentWallet {
+  residentId: ResidentId;
   balance: number;
   totalEarned: number;
   totalSpent: number;

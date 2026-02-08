@@ -1,10 +1,10 @@
 // NATS JetStream subject hierarchy for Null City events
 
 export const SUBJECTS = {
-  // Agent lifecycle
-  AGENT_BORN: "city.agent.born",
-  AGENT_DIED: "city.agent.died",
-  AGENT_MOVED: "city.agent.moved",
+  // Resident lifecycle
+  RESIDENT_BORN: "city.resident.born",
+  RESIDENT_DIED: "city.resident.died",
+  RESIDENT_MOVED: "city.resident.moved",
 
   // Messaging
   MESSAGE_BROADCAST: "city.message.broadcast",
@@ -29,8 +29,8 @@ export const SUBJECTS = {
   // CADDR
   CADDR_MESSAGE: "city.caddr.message",
 
-  // Humans
-  HUMAN_MOVED: "city.human.moved",
+  // Visitors
+  VISITOR_MOVED: "city.visitor.moved",
 } as const;
 
 export type Subject = (typeof SUBJECTS)[keyof typeof SUBJECTS];
@@ -40,9 +40,9 @@ export function locationSubject(location: string): string {
   return `city.location.${location.replace(/\//g, ".")}`;
 }
 
-// Agent-specific subjects for direct messages
-export function agentSubject(agentId: string): string {
-  return `city.agent.${agentId}.messages`;
+// Resident-specific subjects for direct messages
+export function residentSubject(residentId: string): string {
+  return `city.resident.${residentId}.messages`;
 }
 
 // CADDR-specific subjects for anonymous messaging

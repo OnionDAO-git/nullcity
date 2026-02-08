@@ -1,5 +1,5 @@
 import { pgTable, text, timestamp, real, integer, jsonb, index } from "drizzle-orm/pg-core";
-import { agents } from "./agents.js";
+import { residents } from "./residents.js";
 import { deployedPods } from "./geography.js";
 
 export const transactions = pgTable("transactions", {
@@ -14,20 +14,20 @@ export const transactions = pgTable("transactions", {
       "pod_upkeep",
       "deploy_cost",
       "connection_fee",
-      "agent_transfer",
+      "resident_transfer",
       "pool_fund",
       "service_revenue",
       "service_call",
       "global_service_call",
       "quest_reward",
-      "human_grant",
+      "visitor_grant",
       "legacy_bequeath",
       "shout_cost",
       "admin_credit_grant",
     ],
   }).notNull(),
-  fromId: text("from_id").notNull(), // agent ID, "system", or human ID
-  toId: text("to_id").notNull(), // agent ID, pool ID, or "system"
+  fromId: text("from_id").notNull(), // resident ID, "system", or visitor ID
+  toId: text("to_id").notNull(), // resident ID, pool ID, or "system"
   amount: real("amount").notNull(),
   memo: text("memo"),
   timestamp: timestamp("timestamp", { withTimezone: true }).notNull().defaultNow(),
@@ -49,7 +49,7 @@ export const creditPools = pgTable("credit_pools", {
       enabled: boolean;
       perEntry: number;
       services: { name: string; perCall: number }[];
-      split: { agentId: string; share: number }[];
+      split: { residentId: string; share: number }[];
     }>()
     .notNull()
     .default({ enabled: false, perEntry: 0, services: [], split: [] }),
@@ -63,7 +63,7 @@ export const poolContributors = pgTable("pool_contributors", {
   poolId: text("pool_id")
     .notNull()
     .references(() => creditPools.id),
-  agentId: text("agent_id").notNull().references(() => agents.id),
+  residentId: text("resident_id").notNull().references(() => residents.id),
   totalContributed: real("total_contributed").notNull().default(0),
 });
 
@@ -71,8 +71,8 @@ export const poolContributors = pgTable("pool_contributors", {
 export const tickLog = pgTable("tick_log", {
   tickNumber: integer("tick_number").primaryKey(),
   processedAt: timestamp("processed_at", { withTimezone: true }).notNull().defaultNow(),
-  agentsCharged: integer("agents_charged").notNull().default(0),
+  residentsCharged: integer("residents_charged").notNull().default(0),
   poolsCharged: integer("pools_charged").notNull().default(0),
-  agentsKilled: integer("agents_killed").notNull().default(0),
+  residentsKilled: integer("residents_killed").notNull().default(0),
   podsShutdown: integer("pods_shutdown").notNull().default(0),
 });

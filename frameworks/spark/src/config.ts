@@ -1,7 +1,7 @@
 // ─── Spark Configuration ───
 
 export const CONFIG = {
-  AGENT_ID: process.env.AGENT_ID ?? "",
+  RESIDENT_ID: process.env.RESIDENT_ID ?? "",
   CITY_API_ENDPOINT: process.env.CITY_API_ENDPOINT ?? "http://city-api.null-city-core.svc.cluster.local:3000",
   CITY_API_TOKEN: process.env.CITY_API_TOKEN ?? "",
 
@@ -19,7 +19,7 @@ export const CONFIG = {
 } as const;
 
 export function validateConfig(): void {
-  const required = ["AGENT_ID", "CITY_API_ENDPOINT", "CITY_API_TOKEN", "SOUL_NAME"] as const;
+  const required = ["RESIDENT_ID", "CITY_API_ENDPOINT", "CITY_API_TOKEN", "SOUL_NAME"] as const;
   for (const key of required) {
     if (!CONFIG[key]) {
       throw new Error(`Missing required environment variable: ${key}`);

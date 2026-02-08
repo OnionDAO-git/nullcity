@@ -1,24 +1,24 @@
 // ─── Economy Service ───
 //
-// Handles upkeep deduction for agents and credit pools,
+// Handles upkeep deduction for residents and credit pools,
 // credit death detection, and transaction recording.
 
 import { eq, sql, inArray } from "drizzle-orm";
-import { db, agents, houseRooms, deployedPods, creditPools, nestedContainers, transactions, tickLog } from "@worldbox/db";
+import { db, residents, houseRooms, deployedPods, creditPools, nestedContainers, transactions, tickLog } from "@worldbox/db";
 import { HOUSE_ROOM_UPKEEP, type HouseRoomType, POD_TIERS, type PodTier } from "@worldbox/types";
 import { CONFIG } from "../config.js";
 import { scopedLog } from "../logger.js";
 
 const log = scopedLog("economy");
 
-export interface AgentUpkeepResult {
-  agentId: string;
+export interface ResidentUpkeepResult {
+  residentId: string;
   upkeep: number;
   creditsBefore: number;
   creditsAfter: number;
-  /** Agent was already at zero before this tick -- trigger death */
+  /** Resident was already at zero before this tick -- trigger death */
   shouldDie: boolean;
-  /** Agent will be at zero after this tick -- emit warning */
+  /** Resident will be at zero after this tick -- emit warning */
   shouldWarn: boolean;
 }
 
@@ -33,57 +33,57 @@ export interface PoolUpkeepResult {
 }
 
 /**
- * Deduct upkeep from all alive agents.
+ * Deduct upkeep from all alive residents.
  * Uses batch-loaded house rooms to avoid N+1 queries.
  */
-export async function deductAgentUpkeep(tickNumber: number): Promise<AgentUpkeepResult[]> {
-  const aliveAgents = await db
-    .select({ id: agents.id, credits: agents.credits })
-    .from(agents)
-    .where(eq(agents.status, "alive"));
+export async function deductResidentUpkeep(tickNumber: number): Promise<ResidentUpkeepResult[]> {
+  const aliveResidents = await db
+    .select({ id: residents.id, credits: residents.credits })
+    .from(residents)
+    .where(eq(residents.status, "alive"));
 
-  if (aliveAgents.length === 0) return [];
+  if (aliveResidents.length === 0) return [];
 
-  // Batch load ALL house rooms for alive agents in one query
-  const agentIds = aliveAgents.map((a) => a.id);
+  // Batch load ALL house rooms for alive residents in one query
+  const residentIds = aliveResidents.map((a) => a.id);
   const allRooms = await db
-    .select({ agentId: houseRooms.agentId, type: houseRooms.type })
+    .select({ residentId: houseRooms.residentId, type: houseRooms.type })
     .from(houseRooms)
-    .where(inArray(houseRooms.agentId, agentIds));
+    .where(inArray(houseRooms.residentId, residentIds));
 
-  // Build lookup: agentId -> room upkeep total
-  const roomUpkeepByAgent = new Map<string, number>();
+  // Build lookup: residentId -> room upkeep total
+  const roomUpkeepByResident = new Map<string, number>();
   for (const room of allRooms) {
     const roomType = room.type as HouseRoomType;
-    const current = roomUpkeepByAgent.get(room.agentId) ?? 0;
-    roomUpkeepByAgent.set(room.agentId, current + (HOUSE_ROOM_UPKEEP[roomType] ?? 0));
+    const current = roomUpkeepByResident.get(room.residentId) ?? 0;
+    roomUpkeepByResident.set(room.residentId, current + (HOUSE_ROOM_UPKEEP[roomType] ?? 0));
   }
 
-  const results: AgentUpkeepResult[] = [];
+  const results: ResidentUpkeepResult[] = [];
 
-  for (const agent of aliveAgents) {
-    const roomUpkeep = roomUpkeepByAgent.get(agent.id) ?? 0;
+  for (const resident of aliveResidents) {
+    const roomUpkeep = roomUpkeepByResident.get(resident.id) ?? 0;
     const upkeep = CONFIG.SPARK_UPKEEP_PER_TICK + roomUpkeep;
-    const creditsBefore = agent.credits;
+    const creditsBefore = resident.credits;
     const shouldDie = creditsBefore <= 0;
     const creditsAfter = Math.max(0, creditsBefore - upkeep);
     const shouldWarn = !shouldDie && creditsAfter <= 0;
 
     // Deduct credits
     await db
-      .update(agents)
+      .update(residents)
       .set({
         credits: creditsAfter,
-        totalSpent: sql`${agents.totalSpent} + ${Math.min(upkeep, creditsBefore)}`,
+        totalSpent: sql`${residents.totalSpent} + ${Math.min(upkeep, creditsBefore)}`,
       })
-      .where(eq(agents.id, agent.id));
+      .where(eq(residents.id, resident.id));
 
     // Record spark upkeep transaction
-    const txId = `tx-spark-${agent.id}-tick-${tickNumber}`;
+    const txId = `tx-spark-${resident.id}-tick-${tickNumber}`;
     await db.insert(transactions).values({
       id: txId,
       type: "spark_upkeep",
-      fromId: agent.id,
+      fromId: resident.id,
       toId: "system",
       amount: Math.min(CONFIG.SPARK_UPKEEP_PER_TICK, creditsBefore),
       memo: `Tick ${tickNumber} spark upkeep`,
@@ -91,11 +91,11 @@ export async function deductAgentUpkeep(tickNumber: number): Promise<AgentUpkeep
 
     // Record house room upkeep if applicable
     if (roomUpkeep > 0) {
-      const roomTxId = `tx-room-${agent.id}-tick-${tickNumber}`;
+      const roomTxId = `tx-room-${resident.id}-tick-${tickNumber}`;
       await db.insert(transactions).values({
         id: roomTxId,
         type: "house_room_upkeep",
-        fromId: agent.id,
+        fromId: resident.id,
         toId: "system",
         amount: Math.min(roomUpkeep, Math.max(0, creditsBefore - CONFIG.SPARK_UPKEEP_PER_TICK)),
         memo: `Tick ${tickNumber} house room upkeep`,
@@ -103,7 +103,7 @@ export async function deductAgentUpkeep(tickNumber: number): Promise<AgentUpkeep
     }
 
     results.push({
-      agentId: agent.id,
+      residentId: resident.id,
       upkeep,
       creditsBefore,
       creditsAfter,
@@ -197,16 +197,16 @@ export async function deductPoolUpkeep(tickNumber: number): Promise<PoolUpkeepRe
  */
 export async function recordTick(
   tickNumber: number,
-  agentsCharged: number,
+  residentsCharged: number,
   poolsCharged: number,
-  agentsKilled: number,
+  residentsKilled: number,
   podsShutdown: number
 ): Promise<void> {
   await db.insert(tickLog).values({
     tickNumber,
-    agentsCharged,
+    residentsCharged,
     poolsCharged,
-    agentsKilled,
+    residentsKilled,
     podsShutdown,
   }).onConflictDoNothing();
 }

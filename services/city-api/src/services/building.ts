@@ -18,7 +18,7 @@ export function setEventBus(bus: EventBus): void {
 }
 
 // ─── Workshop Management ───
-// Workshops are stored in-memory on the agent's home pod.
+// Workshops are stored in-memory on the resident's home pod.
 // They are ephemeral workspaces for code iteration before deployment.
 
 interface WorkshopState {
@@ -59,7 +59,7 @@ export function stopWorkshopCleanup(): void {
 }
 
 /**
- * Create a new workshop for an agent.
+ * Create a new workshop for a resident.
  */
 export function createWorkshop(params: {
   name: string;
@@ -202,7 +202,7 @@ export async function deploy(params: {
   // Create IDs
   const podId = crypto.randomUUID();
   const poolId = `pool-${crypto.randomUUID()}`;
-  const namespace = `null-city-agents`; // Agent-created pods go here
+  const namespace = `null-city-residents`; // Resident-created pods go here
 
   try {
     // Deduct deploy cost from deployer (atomic via economy service)
@@ -222,8 +222,8 @@ export async function deploy(params: {
         ? [{ name: "default", perCall: params.pricing.perQuery }]
         : [],
       revenueSplit: params.pricing?.revenueSplit
-        ? Object.entries(params.pricing.revenueSplit).map(([agentId, share]) => ({
-            agentId,
+        ? Object.entries(params.pricing.revenueSplit).map(([residentId, share]) => ({
+            residentId,
             share,
           }))
         : [],

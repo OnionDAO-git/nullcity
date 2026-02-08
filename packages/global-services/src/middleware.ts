@@ -1,6 +1,6 @@
 import type { Context, Next } from "hono";
 import { eq, sql } from "drizzle-orm";
-import type { ServiceManifest, AgentContext, ServiceDependencies } from "./types.js";
+import type { ServiceManifest, ResidentContext, ServiceDependencies } from "./types.js";
 
 // ─── Availability Check ───
 
@@ -25,23 +25,23 @@ function locationMatchesPattern(location: string, pattern: string): boolean {
 }
 
 /**
- * Middleware factory: verifies that the agent's current location matches
+ * Middleware factory: verifies that the resident's current location matches
  * the service's availability rules.
  *
- * Must run after auth middleware has set the agent context.
+ * Must run after auth middleware has set the resident context.
  */
 export function checkAvailability(manifest: ServiceManifest) {
   return async (c: Context, next: Next) => {
-    const agent = c.get("agent") as AgentContext;
+    const resident = c.get("resident") as ResidentContext;
 
-    if (!agent) {
+    if (!resident) {
       return c.json(
-        { error: "unauthorized", message: "Agent context not available" },
+        { error: "unauthorized", message: "Resident context not available" },
         401
       );
     }
 
-    const location = agent.currentLocation;
+    const location = resident.currentLocation;
     const { availability } = manifest;
 
     // Check location patterns
@@ -61,7 +61,7 @@ export function checkAvailability(manifest: ServiceManifest) {
     }
 
     // If the service requires specific infrastructure, the city-api should
-    // verify that the infrastructure pod exists at the agent's location.
+    // verify that the infrastructure pod exists at the resident's location.
     // For now, we pass a header hint so city-api can enforce this upstream.
     if (availability.requiresInfrastructure) {
       // The city-api is responsible for checking infrastructure pods.
@@ -76,31 +76,31 @@ export function checkAvailability(manifest: ServiceManifest) {
 // ─── Credit Deduction ───
 
 /**
- * Deducts credits from the agent's balance atomically using SELECT FOR UPDATE,
+ * Deducts credits from the resident's balance atomically using SELECT FOR UPDATE,
  * logs a transaction record, and publishes the transaction event to the event bus.
  *
  * Uses the injected ServiceDependencies for database and event bus access.
  */
 export async function deductCredits(
   deps: ServiceDependencies,
-  agentId: string,
+  residentId: string,
   amount: number,
   serviceId: string,
   memo: string
 ): Promise<string> {
   // We need the raw schema tables from @worldbox/db
-  const { agents, transactions } = await import("@worldbox/db");
+  const { residents, transactions } = await import("@worldbox/db");
   const { SUBJECTS } = await import("@worldbox/events");
 
-  const transactionId = `txn-gs-${serviceId}-${agentId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const transactionId = `txn-gs-${serviceId}-${residentId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const now = new Date();
 
   // Atomic check-and-deduct using SELECT FOR UPDATE
   await deps.db.transaction(async (tx: any) => {
     const [fresh] = await tx
-      .select({ credits: agents.credits })
-      .from(agents)
-      .where(eq(agents.id, agentId))
+      .select({ credits: residents.credits })
+      .from(residents)
+      .where(eq(residents.id, residentId))
       .for("update");
 
     if (!fresh || fresh.credits < amount) {
@@ -110,17 +110,17 @@ export async function deductCredits(
     }
 
     await tx
-      .update(agents)
+      .update(residents)
       .set({
-        credits: sql`${agents.credits} - ${amount}`,
-        totalSpent: sql`${agents.totalSpent} + ${amount}`,
+        credits: sql`${residents.credits} - ${amount}`,
+        totalSpent: sql`${residents.totalSpent} + ${amount}`,
       })
-      .where(eq(agents.id, agentId));
+      .where(eq(residents.id, residentId));
 
     await tx.insert(transactions).values({
       id: transactionId,
       type: "global_service_call",
-      fromId: agentId,
+      fromId: residentId,
       toId: "system",
       amount,
       memo: `[${serviceId}] ${memo}`,
@@ -134,7 +134,7 @@ export async function deductCredits(
       type: "transaction.completed",
       transactionId,
       transactionType: "global_service_call",
-      from: agentId,
+      from: residentId,
       to: "system",
       amount,
       timestamp: now.toISOString(),
@@ -152,7 +152,7 @@ export async function deductCredits(
 // ─── Rate Limiter ───
 
 /**
- * In-memory sliding window rate limiter, keyed by agent ID.
+ * In-memory sliding window rate limiter, keyed by resident ID.
  */
 const rateLimitWindows = new Map<string, number[]>();
 
@@ -184,23 +184,23 @@ export function stopRateLimiterCleanup(): void {
 startRateLimiterCleanup();
 
 /**
- * Middleware factory: per-agent rate limiting with configurable max requests per minute.
- * Must run after auth middleware has set the agent context.
+ * Middleware factory: per-resident rate limiting with configurable max requests per minute.
+ * Must run after auth middleware has set the resident context.
  */
 export function rateLimiter(maxPerMinute: number) {
   const windowMs = 60_000;
 
   return async (c: Context, next: Next) => {
-    const agent = c.get("agent") as AgentContext;
-    if (!agent) {
+    const resident = c.get("resident") as ResidentContext;
+    if (!resident) {
       return c.json(
-        { error: "unauthorized", message: "Agent context not available" },
+        { error: "unauthorized", message: "Resident context not available" },
         401
       );
     }
 
     const now = Date.now();
-    const key = `${agent.id}`;
+    const key = `${resident.id}`;
     let timestamps = rateLimitWindows.get(key) ?? [];
 
     // Discard timestamps outside the current window

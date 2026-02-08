@@ -1,5 +1,5 @@
 import { eq, or, and, inArray } from "drizzle-orm";
-import { db, connections, deployedPods, agentLocations, connectionRequests } from "@worldbox/db";
+import { db, connections, deployedPods, residentLocations, connectionRequests } from "@worldbox/db";
 import type { ExitInfo, AccessType, ConnectionVisibility } from "@worldbox/types";
 
 // ─── In-memory connection graph ───
@@ -78,18 +78,18 @@ function removeEdgeFromMemory(connectionId: string): void {
 /**
  * Get all exits from a location, filtered by visibility level.
  * "visible" exits are always shown. "subtle" exits show a hint.
- * "hidden" exits are not shown at all unless agent knows about them.
+ * "hidden" exits are not shown at all unless resident knows about them.
  */
 export function getExits(
   location: string,
-  agentId: string,
+  residentId: string,
   knownExits: string[] = []
 ): ExitInfo[] {
   const edges = graph.get(location) ?? [];
 
   return edges
     .filter((edge) => {
-      // Hidden exits only visible if agent already knows about them
+      // Hidden exits only visible if resident already knows about them
       if (edge.visibility === "hidden" && !knownExits.includes(edge.id)) {
         return false;
       }
@@ -116,11 +116,11 @@ export function getSubtleHints(location: string, knownExits: string[]): string[]
 }
 
 /**
- * Validate that an agent can use a specific exit from their current location.
+ * Validate that a resident can use a specific exit from their current location.
  * Returns the target location on success, or an error message on failure.
  */
 export function validateMove(
-  agentId: string,
+  residentId: string,
   fromLocation: string,
   exitId: string
 ): { ok: true; target: string } | { ok: false; error: string } {
@@ -138,7 +138,7 @@ export function validateMove(
   }
   if (accessType === "gated" || accessType === "members") {
     const allowed = exit.access.allowed ?? [];
-    if (!allowed.includes(agentId)) {
+    if (!allowed.includes(residentId)) {
       return { ok: false, error: `You do not have access to use this exit (access: ${accessType})` };
     }
   }
@@ -148,8 +148,8 @@ export function validateMove(
 }
 
 /**
- * Special movement: agents can always go home or to the commons.
- * Home = "null-city-housing/{agentId}"
+ * Special movement: residents can always go home or to the commons.
+ * Home = "null-city-housing/{residentId}"
  * Commons = "null-city-commons"
  */
 export function isGloballyAccessible(location: string): boolean {
@@ -271,15 +271,15 @@ export function countConnectionsForPod(podLocation: string): number {
 }
 
 /**
- * Get all agents currently at a given location.
+ * Get all residents currently at a given location.
  */
-export async function getAgentsAtLocation(location: string): Promise<string[]> {
+export async function getResidentsAtLocation(location: string): Promise<string[]> {
   const rows = await db
-    .select({ agentId: agentLocations.agentId })
-    .from(agentLocations)
-    .where(eq(agentLocations.location, location));
+    .select({ residentId: residentLocations.residentId })
+    .from(residentLocations)
+    .where(eq(residentLocations.location, location));
 
-  return rows.map((r) => r.agentId);
+  return rows.map((r) => r.residentId);
 }
 
 /**
@@ -294,7 +294,7 @@ export function getGraph(): Map<string, GraphEdge[]> {
 function categorizeConnectionType(
   from: string,
   to: string
-): "agent-built" | "system" | "global" {
+): "resident-built" | "system" | "global" {
   // System connections are those involving the commons or housing
   if (
     from === "null-city-commons" ||
@@ -304,5 +304,5 @@ function categorizeConnectionType(
   ) {
     return "system";
   }
-  return "agent-built";
+  return "resident-built";
 }

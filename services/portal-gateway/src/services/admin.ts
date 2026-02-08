@@ -5,19 +5,19 @@
 import { eq, sql, desc, and, gte } from "drizzle-orm";
 import {
   db,
-  agents,
-  agentChildren,
-  agentLocations,
+  residents,
+  residentChildren,
+  residentLocations,
   souls,
   frameworks,
   deployedPods,
   nestedContainers,
   connections,
   transactions,
-  humans,
+  visitors,
 } from "@worldbox/db";
 import { EventBus, SUBJECTS } from "@worldbox/events";
-import type { AgentBornEvent, TransactionEvent } from "@worldbox/types";
+import type { ResidentBornEvent, TransactionEvent } from "@worldbox/types";
 import { ECONOMY } from "@worldbox/types";
 
 function getEventBus(): EventBus {
@@ -37,36 +37,36 @@ async function publishEvent(subject: string, event: unknown): Promise<void> {
 
 // ─── Credit Management ───
 
-export async function grantCreditsToAgent(
-  agentId: string,
+export async function grantCreditsToResident(
+  residentId: string,
   amount: number,
   memo?: string
 ): Promise<{ transactionId: string }> {
-  const [agent] = await db
-    .select({ id: agents.id, status: agents.status })
-    .from(agents)
-    .where(eq(agents.id, agentId))
+  const [resident] = await db
+    .select({ id: residents.id, status: residents.status })
+    .from(residents)
+    .where(eq(residents.id, residentId))
     .limit(1);
 
-  if (!agent) throw new Error(`Agent '${agentId}' not found`);
-  if (agent.status !== "alive") throw new Error(`Agent '${agentId}' is not alive`);
+  if (!resident) throw new Error(`Resident '${residentId}' not found`);
+  if (resident.status !== "alive") throw new Error(`Resident '${residentId}' is not alive`);
 
   const txnId = crypto.randomUUID();
 
   await db.transaction(async (tx) => {
     await tx
-      .update(agents)
+      .update(residents)
       .set({
-        credits: sql`${agents.credits} + ${amount}`,
-        totalEarned: sql`${agents.totalEarned} + ${amount}`,
+        credits: sql`${residents.credits} + ${amount}`,
+        totalEarned: sql`${residents.totalEarned} + ${amount}`,
       })
-      .where(eq(agents.id, agentId));
+      .where(eq(residents.id, residentId));
 
     await tx.insert(transactions).values({
       id: txnId,
       type: "admin_credit_grant",
       fromId: "system",
-      toId: agentId,
+      toId: residentId,
       amount,
       memo: memo ?? "Admin credit grant",
     });
@@ -77,7 +77,7 @@ export async function grantCreditsToAgent(
     transactionId: txnId,
     transactionType: "admin_credit_grant",
     from: "system",
-    to: agentId,
+    to: residentId,
     amount,
     timestamp: new Date().toISOString(),
   } satisfies TransactionEvent);
@@ -85,36 +85,36 @@ export async function grantCreditsToAgent(
   return { transactionId: txnId };
 }
 
-export async function deductCreditsFromAgent(
-  agentId: string,
+export async function deductCreditsFromResident(
+  residentId: string,
   amount: number,
   memo: string
 ): Promise<{ transactionId: string }> {
-  const [agent] = await db
-    .select({ id: agents.id, status: agents.status, credits: agents.credits })
-    .from(agents)
-    .where(eq(agents.id, agentId))
+  const [resident] = await db
+    .select({ id: residents.id, status: residents.status, credits: residents.credits })
+    .from(residents)
+    .where(eq(residents.id, residentId))
     .limit(1);
 
-  if (!agent) throw new Error(`Agent '${agentId}' not found`);
-  if (agent.status !== "alive") throw new Error(`Agent '${agentId}' is not alive`);
-  if (agent.credits < amount) throw new Error(`Agent '${agentId}' has insufficient credits (${agent.credits} < ${amount})`);
+  if (!resident) throw new Error(`Resident '${residentId}' not found`);
+  if (resident.status !== "alive") throw new Error(`Resident '${residentId}' is not alive`);
+  if (resident.credits < amount) throw new Error(`Resident '${residentId}' has insufficient credits (${resident.credits} < ${amount})`);
 
   const txnId = crypto.randomUUID();
 
   await db.transaction(async (tx) => {
     await tx
-      .update(agents)
+      .update(residents)
       .set({
-        credits: sql`${agents.credits} - ${amount}`,
-        totalSpent: sql`${agents.totalSpent} + ${amount}`,
+        credits: sql`${residents.credits} - ${amount}`,
+        totalSpent: sql`${residents.totalSpent} + ${amount}`,
       })
-      .where(eq(agents.id, agentId));
+      .where(eq(residents.id, residentId));
 
     await tx.insert(transactions).values({
       id: txnId,
       type: "admin_credit_grant",
-      fromId: agentId,
+      fromId: residentId,
       toId: "system",
       amount: -amount,
       memo,
@@ -127,16 +127,16 @@ export async function deductCreditsFromAgent(
 // ─── Soul Token Management ───
 
 export async function grantSoulTokens(
-  humanId: string,
+  visitorId: string,
   amount: number
 ): Promise<void> {
   const result = await db
-    .update(humans)
-    .set({ soulTokens: sql`${humans.soulTokens} + ${amount}` })
-    .where(eq(humans.id, humanId))
-    .returning({ id: humans.id });
+    .update(visitors)
+    .set({ soulTokens: sql`${visitors.soulTokens} + ${amount}` })
+    .where(eq(visitors.id, visitorId))
+    .returning({ id: visitors.id });
 
-  if (result.length === 0) throw new Error(`Human '${humanId}' not found`);
+  if (result.length === 0) throw new Error(`Visitor '${visitorId}' not found`);
 }
 
 // ─── Pod Queries ───
@@ -229,21 +229,21 @@ export async function getFullTopology() {
       visibility: connections.visibility,
     }).from(connections),
     db.select({
-      location: agentLocations.location,
+      location: residentLocations.location,
       count: sql<number>`count(*)::int`,
-    }).from(agentLocations).groupBy(agentLocations.location),
+    }).from(residentLocations).groupBy(residentLocations.location),
   ]);
 
-  const agentCounts = Object.fromEntries(
+  const residentCounts = Object.fromEntries(
     allLocations.map((l) => [l.location, l.count])
   );
 
   // Include built-in locations as nodes
   const nodes = [
-    { id: "null-city-commons", name: "The Commons", tier: "system" as const, status: "running" as const, namespace: "null-city-commons", agentCount: agentCounts["null-city-commons"] ?? 0 },
+    { id: "null-city-commons", name: "The Commons", tier: "system" as const, status: "running" as const, namespace: "null-city-commons", residentCount: residentCounts["null-city-commons"] ?? 0 },
     ...allPods.map((p) => ({
       ...p,
-      agentCount: agentCounts[p.id] ?? 0,
+      residentCount: residentCounts[p.id] ?? 0,
     })),
   ];
 
@@ -288,7 +288,7 @@ export async function getThresholdQueue() {
 
 export async function forceSpawnSoul(
   soulId: string
-): Promise<{ agentId: string; name: string }> {
+): Promise<{ residentId: string; name: string }> {
   const [soul] = await db
     .select()
     .from(souls)
@@ -307,14 +307,14 @@ export async function forceSpawnSoul(
   if (!framework) throw new Error(`Framework '${soul.frameworkId}' not found`);
   if (framework.status !== "active") throw new Error(`Framework '${soul.frameworkId}' is ${framework.status}`);
 
-  const agentId = `${soul.name.toLowerCase().replace(/\s+/g, "-")}-${Date.now() % 10000}`;
+  const residentId = `${soul.name.toLowerCase().replace(/\s+/g, "-")}-${Date.now() % 10000}`;
   const apiToken = crypto.randomUUID();
-  const homeLocation = `null-city-housing/${agentId}`;
+  const homeLocation = `null-city-housing/${residentId}`;
   const maxDeathTime = new Date(Date.now() + 24 * 60 * 60 * 1000);
 
   await db.transaction(async (tx) => {
-    await tx.insert(agents).values({
-      id: agentId,
+    await tx.insert(residents).values({
+      id: residentId,
       name: soul.name,
       status: "alive",
       soulId: soul.id,
@@ -334,41 +334,41 @@ export async function forceSpawnSoul(
       knownExits: [],
     });
 
-    await tx.insert(agentLocations).values({
-      agentId,
+    await tx.insert(residentLocations).values({
+      residentId,
       location: homeLocation,
     });
 
     await tx
       .update(souls)
-      .set({ status: "born", assignedTo: agentId })
+      .set({ status: "born", assignedTo: residentId })
       .where(eq(souls.id, soul.id));
 
     await tx.insert(transactions).values({
       id: crypto.randomUUID(),
       type: "birth_seed",
       fromId: "system",
-      toId: agentId,
+      toId: residentId,
       amount: ECONOMY.NEWBORN_SEED,
       memo: "Newborn seed credits (admin force spawn)",
     });
   });
 
-  await publishEvent(SUBJECTS.AGENT_BORN, {
-    type: "agent.born",
-    agentId,
+  await publishEvent(SUBJECTS.RESIDENT_BORN, {
+    type: "resident.born",
+    residentId,
     name: soul.name,
     parentId: null,
     location: homeLocation,
     timestamp: new Date().toISOString(),
-  } satisfies AgentBornEvent);
+  } satisfies ResidentBornEvent);
 
-  return { agentId, name: soul.name };
+  return { residentId, name: soul.name };
 }
 
-// ─── Agent Queries ───
+// ─── Resident Queries ───
 
-export async function getAllAgents(filters: {
+export async function getAllResidents(filters: {
   status?: string;
   location?: string;
   limit?: number;
@@ -378,14 +378,14 @@ export async function getAllAgents(filters: {
   const limit = filters.limit ?? 50;
   const offset = filters.offset ?? 0;
 
-  let query = db.select().from(agents).$dynamic();
+  let query = db.select().from(residents).$dynamic();
 
   const conditions = [];
   if (filters.status) {
-    conditions.push(eq(agents.status, filters.status as any));
+    conditions.push(eq(residents.status, filters.status as any));
   }
   if (filters.location) {
-    conditions.push(eq(agents.currentLocation, filters.location));
+    conditions.push(eq(residents.currentLocation, filters.location));
   }
 
   if (conditions.length > 0) {
@@ -394,11 +394,11 @@ export async function getAllAgents(filters: {
 
   // Sort
   if (filters.sort === "credits") {
-    query = query.orderBy(desc(agents.credits));
+    query = query.orderBy(desc(residents.credits));
   } else if (filters.sort === "birth") {
-    query = query.orderBy(desc(agents.birthTime));
+    query = query.orderBy(desc(residents.birthTime));
   } else {
-    query = query.orderBy(desc(agents.birthTime));
+    query = query.orderBy(desc(residents.birthTime));
   }
 
   const rows = await query.limit(limit).offset(offset);
@@ -421,40 +421,40 @@ export async function getAllAgents(filters: {
   }));
 }
 
-export async function getAgentDetail(agentId: string) {
-  const [agent] = await db
+export async function getResidentDetail(residentId: string) {
+  const [resident] = await db
     .select()
-    .from(agents)
-    .where(eq(agents.id, agentId))
+    .from(residents)
+    .where(eq(residents.id, residentId))
     .limit(1);
 
-  if (!agent) return null;
+  if (!resident) return null;
 
   const [soulRow, children, recentTxns] = await Promise.all([
-    db.select().from(souls).where(eq(souls.id, agent.soulId)).limit(1),
-    db.select({ childId: agentChildren.childId }).from(agentChildren).where(eq(agentChildren.parentId, agentId)),
+    db.select().from(souls).where(eq(souls.id, resident.soulId)).limit(1),
+    db.select({ childId: residentChildren.childId }).from(residentChildren).where(eq(residentChildren.parentId, residentId)),
     db.select().from(transactions).where(
-      sql`${transactions.fromId} = ${agentId} OR ${transactions.toId} = ${agentId}`
+      sql`${transactions.fromId} = ${residentId} OR ${transactions.toId} = ${residentId}`
     ).orderBy(desc(transactions.timestamp)).limit(20),
   ]);
 
   return {
-    id: agent.id,
-    name: agent.name,
-    status: agent.status,
-    credits: agent.credits,
-    totalEarned: agent.totalEarned,
-    totalSpent: agent.totalSpent,
-    generation: agent.generation,
-    parentId: agent.parentId,
-    currentLocation: agent.currentLocation,
-    vesselType: agent.vesselType,
-    birthTime: agent.birthTime.toISOString(),
-    maxDeathTime: agent.maxDeathTime.toISOString(),
-    deathTime: agent.deathTime?.toISOString() ?? null,
-    causeOfDeath: agent.causeOfDeath,
-    trustScore: agent.trustScore,
-    questsCompleted: agent.questsCompleted,
+    id: resident.id,
+    name: resident.name,
+    status: resident.status,
+    credits: resident.credits,
+    totalEarned: resident.totalEarned,
+    totalSpent: resident.totalSpent,
+    generation: resident.generation,
+    parentId: resident.parentId,
+    currentLocation: resident.currentLocation,
+    vesselType: resident.vesselType,
+    birthTime: resident.birthTime.toISOString(),
+    maxDeathTime: resident.maxDeathTime.toISOString(),
+    deathTime: resident.deathTime?.toISOString() ?? null,
+    causeOfDeath: resident.causeOfDeath,
+    trustScore: resident.trustScore,
+    questsCompleted: resident.questsCompleted,
     soul: soulRow[0] ? {
       id: soulRow[0].id,
       name: soulRow[0].name,
@@ -479,7 +479,7 @@ export async function getAgentDetail(agentId: string) {
 
 export async function getLedger(filters: {
   type?: string;
-  agentId?: string;
+  residentId?: string;
   limit?: number;
   offset?: number;
   since?: string;
@@ -493,9 +493,9 @@ export async function getLedger(filters: {
   if (filters.type) {
     conditions.push(eq(transactions.type, filters.type as any));
   }
-  if (filters.agentId) {
+  if (filters.residentId) {
     conditions.push(
-      sql`(${transactions.fromId} = ${filters.agentId} OR ${transactions.toId} = ${filters.agentId})`
+      sql`(${transactions.fromId} = ${filters.residentId} OR ${transactions.toId} = ${filters.residentId})`
     );
   }
   if (filters.since) {
@@ -519,14 +519,14 @@ export async function getLedger(filters: {
   }));
 }
 
-// ─── Human Management ───
+// ─── Visitor Management ───
 
-export async function getAllHumans() {
-  const rows = await db.select().from(humans);
+export async function getAllVisitors() {
+  const rows = await db.select().from(visitors);
   return rows.map((h) => ({
     id: h.id,
     displayName: h.displayName,
-    authProvider: h.authProvider,
+    username: h.username,
     role: h.role,
     soulTokens: h.soulTokens,
     currentLocation: h.currentLocation,
@@ -534,15 +534,15 @@ export async function getAllHumans() {
   }));
 }
 
-export async function changeHumanRole(
-  humanId: string,
+export async function changeVisitorRole(
+  visitorId: string,
   role: "user" | "moderator" | "admin"
 ): Promise<void> {
   const result = await db
-    .update(humans)
+    .update(visitors)
     .set({ role })
-    .where(eq(humans.id, humanId))
-    .returning({ id: humans.id });
+    .where(eq(visitors.id, visitorId))
+    .returning({ id: visitors.id });
 
-  if (result.length === 0) throw new Error(`Human '${humanId}' not found`);
+  if (result.length === 0) throw new Error(`Visitor '${visitorId}' not found`);
 }

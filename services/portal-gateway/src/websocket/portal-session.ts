@@ -15,10 +15,10 @@ import {
   checkPrintRateLimit,
   addDashboardConnection,
   removeDashboardConnection,
-  addHumanConnection,
-  removeHumanConnection,
+  addVisitorConnection,
+  removeVisitorConnection,
 } from "../services/portal.js";
-import { getHumanByToken, sendMessageToAgent } from "../services/human-agent.js";
+import { getVisitorByToken, sendMessageToResident } from "../services/visitor.js";
 import { broadcastToLocation, broadcastToDashboards } from "./events.js";
 
 // ─── WebSocket Message Types (Client -> Server) ───
@@ -29,8 +29,8 @@ export interface PortalConnectMessage {
   apiKey: string;
 }
 
-export interface HumanAuthMessage {
-  type: "human_auth";
+export interface VisitorAuthMessage {
+  type: "visitor_auth";
   token: string;
 }
 
@@ -39,9 +39,9 @@ export interface DashboardConnectMessage {
   apiKey?: string;
 }
 
-export interface HumanMessagePayload {
-  type: "human_message";
-  to: string; // agentId
+export interface VisitorMessagePayload {
+  type: "visitor_message";
+  to: string; // residentId
   content: string;
 }
 
@@ -61,9 +61,9 @@ export interface HeartbeatMessage {
 
 export type ClientMessage =
   | PortalConnectMessage
-  | HumanAuthMessage
+  | VisitorAuthMessage
   | DashboardConnectMessage
-  | HumanMessagePayload
+  | VisitorMessagePayload
   | PortalBroadcastMessage
   | CameraFeedMessage
   | HeartbeatMessage;
@@ -77,21 +77,21 @@ export interface RoomMessageEvent {
   timestamp: string;
 }
 
-export interface AgentEnteredEvent {
-  type: "agent_entered";
-  agentId: string;
+export interface ResidentEnteredEvent {
+  type: "resident_entered";
+  residentId: string;
   name: string;
 }
 
-export interface AgentLeftEvent {
-  type: "agent_left";
-  agentId: string;
+export interface ResidentLeftEvent {
+  type: "resident_left";
+  residentId: string;
   name: string;
 }
 
 export interface PrintRequestEvent {
   type: "print_request";
-  agentId: string;
+  residentId: string;
   content: string;
   printType: "text" | "image";
 }
@@ -109,15 +109,15 @@ export interface ErrorEvent {
 
 export interface AuthenticatedEvent {
   type: "authenticated";
-  sessionType: "portal" | "dashboard" | "human";
+  sessionType: "portal" | "dashboard" | "visitor";
   portalId?: string;
-  humanId?: string;
+  visitorId?: string;
 }
 
 export type ServerMessage =
   | RoomMessageEvent
-  | AgentEnteredEvent
-  | AgentLeftEvent
+  | ResidentEnteredEvent
+  | ResidentLeftEvent
   | PrintRequestEvent
   | ActivityUpdateEvent
   | ErrorEvent
@@ -146,11 +146,11 @@ export function handleSessionMessage(
     case "dashboard_connect":
       handleDashboardConnect(ws, message);
       break;
-    case "human_auth":
-      handleHumanAuth(ws, message);
+    case "visitor_auth":
+      handleVisitorAuth(ws, message);
       break;
-    case "human_message":
-      handleHumanMessage(ws, message);
+    case "visitor_message":
+      handleVisitorMessage(ws, message);
       break;
     case "portal_broadcast":
       handlePortalBroadcast(ws, message);
@@ -220,43 +220,43 @@ function handleDashboardConnect(
   console.log("[ws] Dashboard client connected");
 }
 
-async function handleHumanAuth(ws: ServerWebSocket<PortalSessionData>, msg: HumanAuthMessage): Promise<void> {
-  const human = await getHumanByToken(msg.token);
-  if (!human) {
-    sendError(ws, "auth_failed", "Invalid human token");
+async function handleVisitorAuth(ws: ServerWebSocket<PortalSessionData>, msg: VisitorAuthMessage): Promise<void> {
+  const visitor = await getVisitorByToken(msg.token);
+  if (!visitor) {
+    sendError(ws, "auth_failed", "Invalid visitor token");
     return;
   }
 
   ws.data = {
-    portalId: `human-${human.id}`,
-    type: "human",
-    humanId: human.id,
+    portalId: `visitor-${visitor.id}`,
+    type: "visitor",
+    visitorId: visitor.id,
     authenticatedAt: new Date().toISOString(),
   };
 
-  addHumanConnection(human.id, ws);
+  addVisitorConnection(visitor.id, ws);
 
   const response: AuthenticatedEvent = {
     type: "authenticated",
-    sessionType: "human",
-    humanId: human.id,
+    sessionType: "visitor",
+    visitorId: visitor.id,
   };
   ws.send(JSON.stringify(response));
 
-  console.log(`[ws] Human "${human.displayName}" (${human.id}) authenticated`);
+  console.log(`[ws] Visitor "${visitor.displayName}" (${visitor.id}) authenticated`);
 }
 
-async function handleHumanMessage(
+async function handleVisitorMessage(
   ws: ServerWebSocket<PortalSessionData>,
-  msg: HumanMessagePayload
+  msg: VisitorMessagePayload
 ): Promise<void> {
-  if (ws.data.type !== "human" || !ws.data.humanId) {
-    sendError(ws, "not_authenticated", "Must authenticate as human first");
+  if (ws.data.type !== "visitor" || !ws.data.visitorId) {
+    sendError(ws, "not_authenticated", "Must authenticate as visitor first");
     return;
   }
 
   try {
-    const result = await sendMessageToAgent(ws.data.humanId, msg.to, msg.content);
+    const result = await sendMessageToResident(ws.data.visitorId, msg.to, msg.content);
     ws.send(
       JSON.stringify({
         type: "message_sent",
@@ -316,7 +316,7 @@ function handleCameraFeed(
   }
 
   // Camera feeds are forwarded to the dashboard for observation and to
-  // any agent perception systems subscribed to this location.
+  // any resident perception systems subscribed to this location.
   broadcastToDashboards({
     type: "activity_update",
     event: {
@@ -353,10 +353,10 @@ export function handleSessionClose(ws: ServerWebSocket<PortalSessionData>): void
       removeDashboardConnection(ws);
       console.log("[ws] Dashboard client disconnected");
       break;
-    case "human":
-      if (ws.data.humanId) {
-        removeHumanConnection(ws.data.humanId);
-        console.log(`[ws] Human ${ws.data.humanId} disconnected`);
+    case "visitor":
+      if (ws.data.visitorId) {
+        removeVisitorConnection(ws.data.visitorId);
+        console.log(`[ws] Visitor ${ws.data.visitorId} disconnected`);
       }
       break;
   }

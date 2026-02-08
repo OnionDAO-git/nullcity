@@ -1,23 +1,23 @@
 // ─── Auth Middleware ───
 //
-// Reusable human auth + role-based access control for portal-gateway routes.
+// Reusable visitor auth + role-based access control for portal-gateway routes.
 
 import type { Context, Next } from "hono";
-import { getHumanByToken, type HumanProfile } from "../services/human-agent.js";
+import { getVisitorByToken, type VisitorProfile } from "../services/visitor.js";
 
-export async function requireHumanAuth(c: Context, next: Next) {
+export async function requireVisitorAuth(c: Context, next: Next) {
   const authHeader = c.req.header("Authorization");
   if (!authHeader) {
     return c.json({ error: "unauthorized", message: "Missing Authorization header" }, 401);
   }
 
   const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : authHeader;
-  const human = await getHumanByToken(token);
-  if (!human) {
+  const visitor = await getVisitorByToken(token);
+  if (!visitor) {
     return c.json({ error: "unauthorized", message: "Invalid token" }, 401);
   }
 
-  c.set("human", human);
+  c.set("visitor", visitor);
   await next();
 }
 
@@ -28,15 +28,15 @@ export async function requireAdmin(c: Context, next: Next) {
   }
 
   const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : authHeader;
-  const human = await getHumanByToken(token);
-  if (!human) {
+  const visitor = await getVisitorByToken(token);
+  if (!visitor) {
     return c.json({ error: "unauthorized", message: "Invalid token" }, 401);
   }
 
-  if (human.role !== "admin") {
+  if (visitor.role !== "admin") {
     return c.json({ error: "forbidden", message: "Admin access required" }, 403);
   }
 
-  c.set("human", human);
+  c.set("visitor", visitor);
   await next();
 }

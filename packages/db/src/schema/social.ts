@@ -1,9 +1,9 @@
 import { pgTable, text, timestamp, real } from "drizzle-orm/pg-core";
-import { agents } from "./agents.js";
+import { residents } from "./residents.js";
 
 export const quests = pgTable("quests", {
   id: text("id").primaryKey(),
-  poster: text("poster").notNull(), // agent or human ID
+  poster: text("poster").notNull(), // resident or visitor ID
   title: text("title").notNull(),
   description: text("description").notNull(),
   reward: real("reward").notNull(),
@@ -18,17 +18,17 @@ export const quests = pgTable("quests", {
 
 export const vouches = pgTable("vouches", {
   id: text("id").primaryKey(),
-  fromAgent: text("from_agent").notNull().references(() => agents.id),
-  toAgent: text("to_agent").notNull().references(() => agents.id),
+  fromResident: text("from_resident").notNull().references(() => residents.id),
+  toResident: text("to_resident").notNull().references(() => residents.id),
   message: text("message"),
   timestamp: timestamp("timestamp", { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const legacies = pgTable("legacies", {
   id: text("id").primaryKey(),
-  agentId: text("agent_id").notNull().references(() => agents.id),
+  residentId: text("resident_id").notNull().references(() => residents.id),
   content: text("content").notNull(),
-  heir: text("heir").references(() => agents.id),
+  heir: text("heir").references(() => residents.id),
   bequeathedCredits: real("bequeathed_credits").notNull().default(0),
   bequeathedPods: text("bequeathed_pods").array(),
   composedAt: timestamp("composed_at", { withTimezone: true }).notNull().defaultNow(),
@@ -37,7 +37,7 @@ export const legacies = pgTable("legacies", {
 // Library of Souls entries
 export const libraryEntries = pgTable("library_entries", {
   id: text("id").primaryKey(),
-  agentId: text("agent_id").notNull().references(() => agents.id),
+  residentId: text("resident_id").notNull().references(() => residents.id),
   name: text("name").notNull(),
   passportSnapshot: text("passport_snapshot").notNull(), // JSON
   soulDefinition: text("soul_definition").notNull(), // JSON

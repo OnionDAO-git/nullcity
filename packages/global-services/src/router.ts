@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import type { ServiceDependencies, AgentContext } from "./types.js";
+import type { ServiceDependencies, ResidentContext } from "./types.js";
 import * as registry from "./registry.js";
 
 /**
@@ -12,7 +12,7 @@ import * as registry from "./registry.js";
  *   *    /:serviceId/*             -> Delegates to the service's handler
  *
  * The router expects that auth middleware has already run upstream
- * (in city-api) and set `c.get('agent')` with the AgentContext.
+ * (in city-api) and set `c.get('resident')` with the ResidentContext.
  */
 export function createRouter(deps: ServiceDependencies): Hono {
   const app = new Hono();

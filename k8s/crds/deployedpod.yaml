@@ -42,10 +42,10 @@ spec:
                   description: Human-readable name of the pod.
                 owner:
                   type: string
-                  description: Agent ID who owns this pod.
+                  description: Resident ID who owns this pod.
                 representative:
                   type: string
-                  description: Agent ID who acts as representative for this pod.
+                  description: Resident ID who acts as representative for this pod.
                 tier:
                   type: string
                   enum:
@@ -202,7 +202,7 @@ spec:
                           - agentId
                           - share
                         properties:
-                          agentId:
+                          residentId:
                             type: string
                           share:
                             type: number

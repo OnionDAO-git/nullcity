@@ -1,15 +1,15 @@
-// ─── Human Portal API ───
+// ─── Visitor Portal API ───
 //
-// Navigation, room chat, whisper, and CADDR send for humans.
+// Navigation, room chat, whisper, and CADDR send for visitors.
 //
-// GET  /me              - Get human profile
+// GET  /me              - Get visitor profile
 // GET  /location        - Current room info
 // GET  /location/exits  - List exits from current location
 // POST /location/move   - Move to adjacent room
 // GET  /room/chat       - Recent messages in current room
 // POST /room/chat       - Broadcast message in current room
-// GET  /room/agents     - List agents at current location
-// POST /room/whisper    - DM agent in same room
+// GET  /room/residents  - List residents at current location
+// POST /room/whisper    - DM resident in same room
 // POST /caddr/send      - Send message to any CADDR
 
 import { Hono } from "hono";
@@ -20,41 +20,41 @@ import {
   deployedPods,
   messages,
   directMessages,
-  agentLocations,
-  agents,
+  residentLocations,
+  residents,
   caddrAddresses,
   caddrMessages,
 } from "@worldbox/db";
 import { eq, or, and, desc } from "drizzle-orm";
-import { EventBus, SUBJECTS, locationSubject, agentSubject, caddrSubject } from "@worldbox/events";
-import type { MessageBroadcastEvent, MessageDirectEvent, CaddrMessageEvent, HumanMovedEvent } from "@worldbox/types";
+import { EventBus, SUBJECTS, locationSubject, residentSubject, caddrSubject } from "@worldbox/events";
+import type { MessageBroadcastEvent, MessageDirectEvent, CaddrMessageEvent, VisitorMovedEvent } from "@worldbox/types";
 import {
-  getHumanByToken,
-  updateHumanLocation,
-  type HumanProfile,
-} from "../services/human-agent.js";
+  getVisitorByToken,
+  updateVisitorLocation,
+  type VisitorProfile,
+} from "../services/visitor.js";
 
-export const humanPortalRoutes = new Hono();
+export const visitorPortalRoutes = new Hono();
 
-// ─── Middleware: Human Auth ───
+// ─── Middleware: Visitor Auth ───
 
-async function humanAuth(c: any, next: any) {
+async function visitorAuth(c: any, next: any) {
   const authHeader = c.req.header("Authorization");
   if (!authHeader) {
     return c.json({ error: "unauthorized", message: "Missing Authorization header" }, 401);
   }
 
   const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : authHeader;
-  const human = await getHumanByToken(token);
-  if (!human) {
+  const visitor = await getVisitorByToken(token);
+  if (!visitor) {
     return c.json({ error: "unauthorized", message: "Invalid token" }, 401);
   }
 
-  c.set("human", human);
+  c.set("visitor", visitor);
   await next();
 }
 
-humanPortalRoutes.use("*", humanAuth);
+visitorPortalRoutes.use("*", visitorAuth);
 
 // ─── Helpers ───
 
@@ -69,7 +69,7 @@ async function publishEvent(subject: string, event: unknown): Promise<void> {
     await eventBus.publish(subject, event);
     await eventBus.disconnect();
   } catch (err) {
-    console.warn("[human-portal] Failed to publish event to NATS:", err);
+    console.warn("[visitor-portal] Failed to publish event to NATS:", err);
   }
 }
 
@@ -134,7 +134,7 @@ const chatSchema = z.object({
 });
 
 const whisperSchema = z.object({
-  agentId: z.string().min(1),
+  residentId: z.string().min(1),
   content: z.string().min(1).max(5000),
 });
 
@@ -145,42 +145,42 @@ const caddrSendSchema = z.object({
 
 // ─── GET /me ───
 
-humanPortalRoutes.get("/me", (c) => {
-  const human = c.get("human") as HumanProfile;
+visitorPortalRoutes.get("/me", (c) => {
+  const visitor = c.get("visitor") as VisitorProfile;
   return c.json({
-    id: human.id,
-    displayName: human.displayName,
-    role: human.role,
-    soulTokens: human.soulTokens,
-    currentLocation: human.currentLocation,
-    registeredAt: human.registeredAt,
+    id: visitor.id,
+    displayName: visitor.displayName,
+    role: visitor.role,
+    soulTokens: visitor.soulTokens,
+    currentLocation: visitor.currentLocation,
+    registeredAt: visitor.registeredAt,
   });
 });
 
 // ─── GET /location ───
 
-humanPortalRoutes.get("/location", async (c) => {
-  const human = c.get("human") as HumanProfile;
-  const location = human.currentLocation;
+visitorPortalRoutes.get("/location", async (c) => {
+  const visitor = c.get("visitor") as VisitorProfile;
+  const location = visitor.currentLocation;
 
-  const [info, exits, agentsHere] = await Promise.all([
+  const [info, exits, residentsHere] = await Promise.all([
     getLocationInfo(location),
     getExitsFromLocation(location),
     db
       .select({
-        agentId: agentLocations.agentId,
-        name: agents.name,
+        residentId: residentLocations.residentId,
+        name: residents.name,
       })
-      .from(agentLocations)
-      .innerJoin(agents, eq(agentLocations.agentId, agents.id))
-      .where(and(eq(agentLocations.location, location), eq(agents.status, "alive"))),
+      .from(residentLocations)
+      .innerJoin(residents, eq(residentLocations.residentId, residents.id))
+      .where(and(eq(residentLocations.location, location), eq(residents.status, "alive"))),
   ]);
 
   return c.json({
     location,
     name: info.name,
     description: info.description,
-    agents: agentsHere.map((a) => ({ id: a.agentId, name: a.name })),
+    residents: residentsHere.map((a) => ({ id: a.residentId, name: a.name })),
     exits: exits.map((e) => ({
       exitId: e.exitId,
       destination: e.destination,
@@ -191,12 +191,12 @@ humanPortalRoutes.get("/location", async (c) => {
 
 // ─── GET /location/exits ───
 
-humanPortalRoutes.get("/location/exits", async (c) => {
-  const human = c.get("human") as HumanProfile;
-  const exits = await getExitsFromLocation(human.currentLocation);
+visitorPortalRoutes.get("/location/exits", async (c) => {
+  const visitor = c.get("visitor") as VisitorProfile;
+  const exits = await getExitsFromLocation(visitor.currentLocation);
 
   return c.json({
-    location: human.currentLocation,
+    location: visitor.currentLocation,
     exits: exits.map((e) => ({
       exitId: e.exitId,
       destination: e.destination,
@@ -207,8 +207,8 @@ humanPortalRoutes.get("/location/exits", async (c) => {
 
 // ─── POST /location/move ───
 
-humanPortalRoutes.post("/location/move", async (c) => {
-  const human = c.get("human") as HumanProfile;
+visitorPortalRoutes.post("/location/move", async (c) => {
+  const visitor = c.get("visitor") as VisitorProfile;
 
   const body = await c.req.json().catch(() => null);
   if (!body) {
@@ -228,17 +228,17 @@ humanPortalRoutes.post("/location/move", async (c) => {
 
   // Special case: "commons" always moves to null-city-commons
   if (exitId === "commons") {
-    const oldLocation = human.currentLocation;
-    await updateHumanLocation(human.id, "null-city-commons");
+    const oldLocation = visitor.currentLocation;
+    await updateVisitorLocation(visitor.id, "null-city-commons");
 
-    const event: HumanMovedEvent = {
-      type: "human.moved",
-      humanId: human.id,
+    const event: VisitorMovedEvent = {
+      type: "visitor.moved",
+      visitorId: visitor.id,
       from: oldLocation,
       to: "null-city-commons",
       timestamp: new Date().toISOString(),
     };
-    await publishEvent(SUBJECTS.HUMAN_MOVED, event);
+    await publishEvent(SUBJECTS.VISITOR_MOVED, event);
 
     return c.json({
       moved: true,
@@ -259,7 +259,7 @@ humanPortalRoutes.post("/location/move", async (c) => {
   }
 
   // Verify this exit is reachable from current location
-  const currentLocation = human.currentLocation;
+  const currentLocation = visitor.currentLocation;
   let destination: string;
 
   if (conn.fromPod === currentLocation) {
@@ -273,24 +273,24 @@ humanPortalRoutes.post("/location/move", async (c) => {
     }, 400);
   }
 
-  // Block entry to agent homes
+  // Block entry to resident homes
   if (destination.startsWith("null-city-housing/")) {
     return c.json({
       error: "access_denied",
-      message: "Humans cannot enter agent homes. Use CADDR to message agents.",
+      message: "Visitors cannot enter resident homes. Use CADDR to message residents.",
     }, 403);
   }
 
-  await updateHumanLocation(human.id, destination);
+  await updateVisitorLocation(visitor.id, destination);
 
-  const event: HumanMovedEvent = {
-    type: "human.moved",
-    humanId: human.id,
+  const event: VisitorMovedEvent = {
+    type: "visitor.moved",
+    visitorId: visitor.id,
     from: currentLocation,
     to: destination,
     timestamp: new Date().toISOString(),
   };
-  await publishEvent(SUBJECTS.HUMAN_MOVED, event);
+  await publishEvent(SUBJECTS.VISITOR_MOVED, event);
 
   return c.json({
     moved: true,
@@ -301,21 +301,21 @@ humanPortalRoutes.post("/location/move", async (c) => {
 
 // ─── GET /room/chat ───
 
-humanPortalRoutes.get("/room/chat", async (c) => {
-  const human = c.get("human") as HumanProfile;
+visitorPortalRoutes.get("/room/chat", async (c) => {
+  const visitor = c.get("visitor") as VisitorProfile;
   const limit = Math.min(Number(c.req.query("limit") ?? 50), 200);
   const offset = Number(c.req.query("offset") ?? 0);
 
   const rows = await db
     .select()
     .from(messages)
-    .where(eq(messages.location, human.currentLocation))
+    .where(eq(messages.location, visitor.currentLocation))
     .orderBy(desc(messages.timestamp))
     .limit(limit)
     .offset(offset);
 
   return c.json({
-    location: human.currentLocation,
+    location: visitor.currentLocation,
     messages: rows.map((r) => ({
       id: r.id,
       type: r.type,
@@ -328,8 +328,8 @@ humanPortalRoutes.get("/room/chat", async (c) => {
 
 // ─── POST /room/chat ───
 
-humanPortalRoutes.post("/room/chat", async (c) => {
-  const human = c.get("human") as HumanProfile;
+visitorPortalRoutes.post("/room/chat", async (c) => {
+  const visitor = c.get("visitor") as VisitorProfile;
 
   const body = await c.req.json().catch(() => null);
   if (!body) {
@@ -351,8 +351,8 @@ humanPortalRoutes.post("/room/chat", async (c) => {
   await db.insert(messages).values({
     id: messageId,
     type: "broadcast",
-    fromId: human.id,
-    location: human.currentLocation,
+    fromId: visitor.id,
+    location: visitor.currentLocation,
     content: parsed.data.content,
     timestamp,
   });
@@ -360,49 +360,49 @@ humanPortalRoutes.post("/room/chat", async (c) => {
   const event: MessageBroadcastEvent = {
     type: "message.broadcast",
     messageId,
-    from: human.id,
-    location: human.currentLocation,
+    from: visitor.id,
+    location: visitor.currentLocation,
     content: parsed.data.content,
     timestamp: timestamp.toISOString(),
   };
 
   await Promise.all([
     publishEvent(SUBJECTS.MESSAGE_BROADCAST, event),
-    publishEvent(locationSubject(human.currentLocation), event),
+    publishEvent(locationSubject(visitor.currentLocation), event),
   ]);
 
   return c.json({
     success: true,
     messageId,
-    location: human.currentLocation,
+    location: visitor.currentLocation,
     timestamp: timestamp.toISOString(),
   });
 });
 
-// ─── GET /room/agents ───
+// ─── GET /room/residents ───
 
-humanPortalRoutes.get("/room/agents", async (c) => {
-  const human = c.get("human") as HumanProfile;
+visitorPortalRoutes.get("/room/residents", async (c) => {
+  const visitor = c.get("visitor") as VisitorProfile;
 
-  const agentsHere = await db
+  const residentsHere = await db
     .select({
-      agentId: agentLocations.agentId,
-      name: agents.name,
+      residentId: residentLocations.residentId,
+      name: residents.name,
     })
-    .from(agentLocations)
-    .innerJoin(agents, eq(agentLocations.agentId, agents.id))
-    .where(and(eq(agentLocations.location, human.currentLocation), eq(agents.status, "alive")));
+    .from(residentLocations)
+    .innerJoin(residents, eq(residentLocations.residentId, residents.id))
+    .where(and(eq(residentLocations.location, visitor.currentLocation), eq(residents.status, "alive")));
 
   return c.json({
-    location: human.currentLocation,
-    agents: agentsHere.map((a) => ({ id: a.agentId, name: a.name })),
+    location: visitor.currentLocation,
+    residents: residentsHere.map((a) => ({ id: a.residentId, name: a.name })),
   });
 });
 
 // ─── POST /room/whisper ───
 
-humanPortalRoutes.post("/room/whisper", async (c) => {
-  const human = c.get("human") as HumanProfile;
+visitorPortalRoutes.post("/room/whisper", async (c) => {
+  const visitor = c.get("visitor") as VisitorProfile;
 
   const body = await c.req.json().catch(() => null);
   if (!body) {
@@ -418,33 +418,33 @@ humanPortalRoutes.post("/room/whisper", async (c) => {
     }, 400);
   }
 
-  // Verify agent is alive
-  const [agent] = await db
-    .select({ id: agents.id, status: agents.status })
-    .from(agents)
-    .where(eq(agents.id, parsed.data.agentId))
+  // Verify resident is alive
+  const [resident] = await db
+    .select({ id: residents.id, status: residents.status })
+    .from(residents)
+    .where(eq(residents.id, parsed.data.residentId))
     .limit(1);
 
-  if (!agent || agent.status !== "alive") {
-    return c.json({ error: "agent_not_found", message: "Agent not found or not alive" }, 404);
+  if (!resident || resident.status !== "alive") {
+    return c.json({ error: "resident_not_found", message: "Resident not found or not alive" }, 404);
   }
 
-  // Verify agent is at same location
-  const [agentLoc] = await db
+  // Verify resident is at same location
+  const [residentLoc] = await db
     .select()
-    .from(agentLocations)
+    .from(residentLocations)
     .where(
       and(
-        eq(agentLocations.agentId, parsed.data.agentId),
-        eq(agentLocations.location, human.currentLocation)
+        eq(residentLocations.residentId, parsed.data.residentId),
+        eq(residentLocations.location, visitor.currentLocation)
       )
     )
     .limit(1);
 
-  if (!agentLoc) {
+  if (!residentLoc) {
     return c.json({
       error: "not_co_located",
-      message: "Target agent is not at your current location",
+      message: "Target resident is not at your current location",
     }, 400);
   }
 
@@ -453,8 +453,8 @@ humanPortalRoutes.post("/room/whisper", async (c) => {
 
   await db.insert(directMessages).values({
     id: messageId,
-    fromId: human.id,
-    toId: parsed.data.agentId,
+    fromId: visitor.id,
+    toId: parsed.data.residentId,
     content: parsed.data.content,
     contentType: "text",
     read: false,
@@ -464,29 +464,29 @@ humanPortalRoutes.post("/room/whisper", async (c) => {
   const event: MessageDirectEvent = {
     type: "message.direct",
     messageId,
-    from: human.id,
-    to: parsed.data.agentId,
+    from: visitor.id,
+    to: parsed.data.residentId,
     content: parsed.data.content,
     timestamp: timestamp.toISOString(),
   };
 
   await Promise.all([
     publishEvent(SUBJECTS.MESSAGE_DIRECT, event),
-    publishEvent(agentSubject(parsed.data.agentId), event),
+    publishEvent(residentSubject(parsed.data.residentId), event),
   ]);
 
   return c.json({
     success: true,
     messageId,
-    to: parsed.data.agentId,
+    to: parsed.data.residentId,
     timestamp: timestamp.toISOString(),
   });
 });
 
 // ─── POST /caddr/send ───
 
-humanPortalRoutes.post("/caddr/send", async (c) => {
-  const human = c.get("human") as HumanProfile;
+visitorPortalRoutes.post("/caddr/send", async (c) => {
+  const visitor = c.get("visitor") as VisitorProfile;
 
   const body = await c.req.json().catch(() => null);
   if (!body) {
@@ -513,14 +513,14 @@ humanPortalRoutes.post("/caddr/send", async (c) => {
     return c.json({ error: "caddr_not_found", message: "CADDR address not found" }, 404);
   }
 
-  // Look up human's own CADDR for reply path
-  const [humanCaddr] = await db
+  // Look up visitor's own CADDR for reply path
+  const [visitorCaddr] = await db
     .select({ id: caddrAddresses.id })
     .from(caddrAddresses)
-    .where(eq(caddrAddresses.humanId, human.id))
+    .where(eq(caddrAddresses.visitorId, visitor.id))
     .limit(1);
 
-  const replyToCaddr = humanCaddr?.id ?? null;
+  const replyToCaddr = visitorCaddr?.id ?? null;
 
   const messageId = `caddrm-${crypto.randomUUID().slice(0, 12)}`;
   const timestamp = new Date();
@@ -528,8 +528,8 @@ humanPortalRoutes.post("/caddr/send", async (c) => {
   await db.insert(caddrMessages).values({
     id: messageId,
     caddrId: parsed.data.caddrId,
-    fromId: human.id,
-    fromType: "human",
+    fromId: visitor.id,
+    fromType: "visitor",
     replyToCaddr,
     content: parsed.data.content,
     read: false,
@@ -540,8 +540,8 @@ humanPortalRoutes.post("/caddr/send", async (c) => {
     type: "caddr.message",
     messageId,
     caddrId: parsed.data.caddrId,
-    fromId: human.id,
-    fromType: "human",
+    fromId: visitor.id,
+    fromType: "visitor",
     replyToCaddr,
     timestamp: timestamp.toISOString(),
   };
@@ -556,16 +556,16 @@ humanPortalRoutes.post("/caddr/send", async (c) => {
   });
 });
 
-// ─── POST /caddr/register — Register a human CADDR (idempotent) ───
+// ─── POST /caddr/register — Register a visitor CADDR (idempotent) ───
 
-humanPortalRoutes.post("/caddr/register", async (c) => {
-  const human = c.get("human") as HumanProfile;
+visitorPortalRoutes.post("/caddr/register", async (c) => {
+  const visitor = c.get("visitor") as VisitorProfile;
 
   // Check if already registered
   const [existing] = await db
     .select()
     .from(caddrAddresses)
-    .where(eq(caddrAddresses.humanId, human.id))
+    .where(eq(caddrAddresses.visitorId, visitor.id))
     .limit(1);
 
   if (existing) {
@@ -576,7 +576,7 @@ humanPortalRoutes.post("/caddr/register", async (c) => {
 
   await db.insert(caddrAddresses).values({
     id: caddrId,
-    humanId: human.id,
+    visitorId: visitor.id,
   });
 
   return c.json({ caddrId, alreadyRegistered: false }, 201);
@@ -584,13 +584,13 @@ humanPortalRoutes.post("/caddr/register", async (c) => {
 
 // ─── GET /caddr/address — Get own CADDR ───
 
-humanPortalRoutes.get("/caddr/address", async (c) => {
-  const human = c.get("human") as HumanProfile;
+visitorPortalRoutes.get("/caddr/address", async (c) => {
+  const visitor = c.get("visitor") as VisitorProfile;
 
   const [caddr] = await db
     .select()
     .from(caddrAddresses)
-    .where(eq(caddrAddresses.humanId, human.id))
+    .where(eq(caddrAddresses.visitorId, visitor.id))
     .limit(1);
 
   if (!caddr) {
@@ -605,17 +605,17 @@ humanPortalRoutes.get("/caddr/address", async (c) => {
 
 // ─── GET /caddr/inbox — View CADDR inbox ───
 
-humanPortalRoutes.get("/caddr/inbox", async (c) => {
-  const human = c.get("human") as HumanProfile;
+visitorPortalRoutes.get("/caddr/inbox", async (c) => {
+  const visitor = c.get("visitor") as VisitorProfile;
   const limit = Math.min(Number(c.req.query("limit") ?? 50), 200);
   const offset = Number(c.req.query("offset") ?? 0);
   const unreadOnly = c.req.query("unreadOnly") === "true";
 
-  // Find human's CADDR
+  // Find visitor's CADDR
   const [caddr] = await db
     .select()
     .from(caddrAddresses)
-    .where(eq(caddrAddresses.humanId, human.id))
+    .where(eq(caddrAddresses.visitorId, visitor.id))
     .limit(1);
 
   if (!caddr) {
@@ -656,8 +656,8 @@ const markReadSchema = z.object({
   messageIds: z.array(z.string().min(1)).min(1),
 });
 
-humanPortalRoutes.post("/caddr/inbox/mark-read", async (c) => {
-  const human = c.get("human") as HumanProfile;
+visitorPortalRoutes.post("/caddr/inbox/mark-read", async (c) => {
+  const visitor = c.get("visitor") as VisitorProfile;
 
   const body = await c.req.json().catch(() => null);
   if (!body) {
@@ -673,11 +673,11 @@ humanPortalRoutes.post("/caddr/inbox/mark-read", async (c) => {
     }, 400);
   }
 
-  // Find human's CADDR
+  // Find visitor's CADDR
   const [caddr] = await db
     .select()
     .from(caddrAddresses)
-    .where(eq(caddrAddresses.humanId, human.id))
+    .where(eq(caddrAddresses.visitorId, visitor.id))
     .limit(1);
 
   if (!caddr) {
@@ -705,8 +705,8 @@ const caddrReplySchema = z.object({
   content: z.string().min(1).max(5000),
 });
 
-humanPortalRoutes.post("/caddr/reply", async (c) => {
-  const human = c.get("human") as HumanProfile;
+visitorPortalRoutes.post("/caddr/reply", async (c) => {
+  const visitor = c.get("visitor") as VisitorProfile;
 
   const body = await c.req.json().catch(() => null);
   if (!body) {
@@ -733,14 +733,14 @@ humanPortalRoutes.post("/caddr/reply", async (c) => {
     return c.json({ error: "message_not_found", message: "Original message not found" }, 404);
   }
 
-  // Verify this message belongs to human's CADDR
-  const [humanCaddr] = await db
+  // Verify this message belongs to visitor's CADDR
+  const [visitorCaddr] = await db
     .select()
     .from(caddrAddresses)
-    .where(eq(caddrAddresses.humanId, human.id))
+    .where(eq(caddrAddresses.visitorId, visitor.id))
     .limit(1);
 
-  if (!humanCaddr || originalMsg.caddrId !== humanCaddr.id) {
+  if (!visitorCaddr || originalMsg.caddrId !== visitorCaddr.id) {
     return c.json({ error: "not_your_message", message: "This message was not sent to your CADDR" }, 403);
   }
 
@@ -766,9 +766,9 @@ humanPortalRoutes.post("/caddr/reply", async (c) => {
   await db.insert(caddrMessages).values({
     id: replyId,
     caddrId: originalMsg.replyToCaddr,
-    fromId: human.id,
-    fromType: "human",
-    replyToCaddr: humanCaddr.id,
+    fromId: visitor.id,
+    fromType: "visitor",
+    replyToCaddr: visitorCaddr.id,
     content: parsed.data.content,
     read: false,
     timestamp,
@@ -778,9 +778,9 @@ humanPortalRoutes.post("/caddr/reply", async (c) => {
     type: "caddr.message",
     messageId: replyId,
     caddrId: originalMsg.replyToCaddr,
-    fromId: human.id,
-    fromType: "human",
-    replyToCaddr: humanCaddr.id,
+    fromId: visitor.id,
+    fromType: "visitor",
+    replyToCaddr: visitorCaddr.id,
     timestamp: timestamp.toISOString(),
   };
 

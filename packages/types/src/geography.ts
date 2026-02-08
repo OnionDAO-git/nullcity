@@ -1,6 +1,6 @@
 // ─── Geography: Pods, Connections, Locations ───
 
-import type { AgentId } from "./agent.js";
+import type { ResidentId } from "./resident.js";
 
 export type PodTier = "tiny" | "small" | "medium" | "large" | "massive";
 export type PodStatus = "running" | "orphaned" | "shutdown" | "workshop";
@@ -31,7 +31,7 @@ export function connectionCost(connectionNumber: number): number {
 
 export interface AccessControl {
   type: AccessType;
-  allowed?: AgentId[];
+  allowed?: ResidentId[];
 }
 
 export interface Connection {
@@ -55,8 +55,8 @@ export interface ConnectionRequest {
   exitDescription: string;
   visibility: ConnectionVisibility;
   access: AccessControl;
-  requestedBy: AgentId;
-  requiresApprovalFrom: AgentId | null; // null if target is unowned
+  requestedBy: ResidentId;
+  requiresApprovalFrom: ResidentId | null; // null if target is unowned
   status: "pending_approval" | "approved" | "rejected" | "expired";
   expires: string;
   createdAt: string;
@@ -64,7 +64,7 @@ export interface ConnectionRequest {
 
 export interface NestedContainer {
   name: string;
-  owner: AgentId;
+  owner: ResidentId;
   resources: { cpu: string; memory: string };
   upkeepContribution: number;
   description: string;
@@ -74,8 +74,8 @@ export interface NestedContainer {
 export interface DeployedPod {
   id: string;
   name: string;
-  owner: AgentId;
-  representative: AgentId;
+  owner: ResidentId;
+  representative: ResidentId;
   tier: PodTier;
   description: string;
   status: PodStatus;
@@ -90,13 +90,13 @@ export interface DeployedPod {
 
 export interface PodPricing {
   services: { name: string; perCall: number }[];
-  revenueSplit: { agentId: AgentId; share: number }[];
+  revenueSplit: { residentId: ResidentId; share: number }[];
 }
 
 export interface ExitInfo {
   id: string;
-  type: "agent-built" | "system" | "global";
-  owner: AgentId | null;
+  type: "resident-built" | "system" | "global";
+  owner: ResidentId | null;
   description: string;
   access: AccessType;
   targetPod: string;
@@ -108,10 +108,10 @@ export interface LocationInfo {
   description: string;
   namespace: string;
   podId: string | null;
-  owner: AgentId | null;
-  representative: AgentId | null;
+  owner: ResidentId | null;
+  representative: ResidentId | null;
   tier: PodTier | null;
-  agentsPresent: AgentId[];
+  residentsPresent: ResidentId[];
   visibleExits: ExitInfo[];
   servicesHere: { id: string; name: string; perCall: number }[];
 }
@@ -136,7 +136,7 @@ export interface HouseRoom {
 }
 
 export interface HouseInfo {
-  agentId: AgentId;
+  residentId: ResidentId;
   rooms: HouseRoom[];
   totalUpkeepPerTick: number; // spark (1) + room costs
 }

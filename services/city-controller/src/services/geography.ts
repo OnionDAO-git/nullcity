@@ -4,7 +4,7 @@
 // Used for orphan detection after pod shutdowns.
 
 import { eq, or, inArray } from "drizzle-orm";
-import { db, connections, deployedPods, agentLocations } from "@worldbox/db";
+import { db, connections, deployedPods, residentLocations } from "@worldbox/db";
 import { CONFIG } from "../config.js";
 import { scopedLog } from "../logger.js";
 
@@ -52,7 +52,7 @@ export async function getReachableFromCommons(): Promise<Set<string>> {
 
   visited.add(CONFIG.NAMESPACE_COMMONS);
 
-  // Housing is always globally joinable -- all agent homes are reachable.
+  // Housing is always globally joinable -- all resident homes are reachable.
   visited.add(CONFIG.NAMESPACE_HOUSING);
 
   while (queue.length > 0) {
@@ -139,13 +139,13 @@ export async function cascadeShutdown(podId: string): Promise<string[]> {
 }
 
 /**
- * Get all agent IDs present at a given location (pod ID or namespace).
+ * Get all resident IDs present at a given location (pod ID or namespace).
  */
-export async function getAgentsAtLocation(location: string): Promise<string[]> {
+export async function getResidentsAtLocation(location: string): Promise<string[]> {
   const located = await db
-    .select({ agentId: agentLocations.agentId })
-    .from(agentLocations)
-    .where(eq(agentLocations.location, location));
+    .select({ residentId: residentLocations.residentId })
+    .from(residentLocations)
+    .where(eq(residentLocations.location, location));
 
-  return located.map((l) => l.agentId);
+  return located.map((l) => l.residentId);
 }

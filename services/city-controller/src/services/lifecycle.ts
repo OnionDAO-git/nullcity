@@ -1,15 +1,15 @@
-// ─── Agent Lifecycle Service ───
+// ─── Resident Lifecycle Service ───
 //
-// Manages agent birth (soul assignment, pod creation, DB records)
+// Manages resident birth (soul assignment, pod creation, DB records)
 // and death (archival, bequeathal, pod deletion, cleanup).
 
 import { eq, and, asc, sql, lte, inArray } from "drizzle-orm";
 import {
   db,
-  agents,
+  residents,
   souls,
-  agentChildren,
-  agentLocations,
+  residentChildren,
+  residentLocations,
   legacies,
   libraryEntries,
   transactions,
@@ -17,7 +17,7 @@ import {
   messages,
   frameworks,
 } from "@worldbox/db";
-import type { DeathCause, AgentBornEvent, AgentDiedEvent } from "@worldbox/types";
+import type { DeathCause, ResidentBornEvent, ResidentDiedEvent } from "@worldbox/types";
 import { EventBus, SUBJECTS } from "@worldbox/events";
 import { k8sApi } from "../k8s.js";
 import { CONFIG } from "../config.js";
@@ -26,7 +26,7 @@ import { scopedLog } from "../logger.js";
 const log = scopedLog("lifecycle");
 
 /**
- * Generate a cryptographically random API token for an agent.
+ * Generate a cryptographically random API token for a resident.
  */
 function generateApiToken(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
@@ -36,10 +36,10 @@ function generateApiToken(): string {
 }
 
 /**
- * Generate a unique agent ID from the soul name and generation number.
+ * Generate a unique resident ID from the soul name and generation number.
  * Format: `name-generation` (e.g. "vera-7").
  */
-function makeAgentId(name: string, generation: number): string {
+function makeResidentId(name: string, generation: number): string {
   const sanitized = name.toLowerCase().replace(/[^a-z0-9]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
   return `${sanitized}-${generation}`;
 }
@@ -52,7 +52,7 @@ export interface BirthRequest {
 }
 
 export interface BirthResult {
-  agentId: string;
+  residentId: string;
   name: string;
   soulId: string;
 }
@@ -61,11 +61,11 @@ export interface BirthResult {
  * Execute the full birth pipeline:
  * 1. Pop next soul from queue
  * 2. Create K8s pod
- * 3. Create agent record in DB
+ * 3. Create resident record in DB
  * 4. Set initial location
  * 5. Publish born event
  */
-export async function birthAgent(
+export async function birthResident(
   request: BirthRequest,
   eventBus: EventBus
 ): Promise<BirthResult> {
@@ -95,22 +95,22 @@ export async function birthAgent(
   }
 
   if (framework.status !== "active") {
-    throw new Error(`Framework '${soul.frameworkId}' is ${framework.status}, cannot birth agent`);
+    throw new Error(`Framework '${soul.frameworkId}' is ${framework.status}, cannot birth resident`);
   }
 
-  // Determine generation: count how many agents share this soul name
-  const existingAgents = await db
-    .select({ id: agents.id })
-    .from(agents)
-    .where(eq(agents.name, soul.name));
+  // Determine generation: count how many residents share this soul name
+  const existingResidents = await db
+    .select({ id: residents.id })
+    .from(residents)
+    .where(eq(residents.name, soul.name));
 
-  const generation = existingAgents.length + 1;
-  const agentId = makeAgentId(soul.name, generation);
+  const generation = existingResidents.length + 1;
+  const residentId = makeResidentId(soul.name, generation);
   const apiToken = generateApiToken();
   const now = new Date();
   const maxDeathTime = new Date(now.getTime() + CONFIG.DEFAULT_LIFESPAN_SECONDS * 1000);
   const initialCredits = CONFIG.NEWBORN_SEED_CREDITS + (request.donation > 0 ? request.donation : 0);
-  const homeLocation = `${CONFIG.NAMESPACE_HOUSING}/${agentId}`;
+  const homeLocation = `${CONFIG.NAMESPACE_HOUSING}/${residentId}`;
 
   // Use framework image and resources (fall back to CONFIG defaults)
   const containerImage = framework.image || CONFIG.SPARK_IMAGE;
@@ -125,7 +125,7 @@ export async function birthAgent(
     },
   };
 
-  log.info(`Birthing agent ${agentId} from soul ${soul.id}`, {
+  log.info(`Birthing resident ${residentId} from soul ${soul.id}`, {
     parent: request.parentId,
     donation: request.donation,
     credits: initialCredits,
@@ -135,7 +135,7 @@ export async function birthAgent(
 
   // Build container env vars: standard soul vars + soul's frameworkConfig overrides
   const containerEnv: { name: string; value: string }[] = [
-    { name: "AGENT_ID", value: agentId },
+    { name: "RESIDENT_ID", value: residentId },
     { name: "CITY_API_ENDPOINT", value: CONFIG.CITY_API_ENDPOINT },
     { name: "CITY_API_TOKEN", value: apiToken },
     { name: "SOUL_NAME", value: soul.name },
@@ -168,14 +168,14 @@ export async function birthAgent(
       namespace: CONFIG.NAMESPACE_HOUSING,
       body: {
         metadata: {
-          name: agentId,
+          name: residentId,
           namespace: CONFIG.NAMESPACE_HOUSING,
           labels: {
             "app.kubernetes.io/managed-by": "city-controller",
-            "nullcity.io/agent-id": agentId,
+            "nullcity.io/resident-id": residentId,
             "nullcity.io/soul-id": soul.id,
             "nullcity.io/framework": framework.id,
-            "nullcity.io/type": "agent-home",
+            "nullcity.io/type": "resident-home",
           },
         },
         spec: {
@@ -183,14 +183,14 @@ export async function birthAgent(
           restartPolicy: "Never",
           containers: [
             {
-              name: "agent-runtime",
+              name: "resident-runtime",
               image: containerImage,
               env: containerEnv,
               resources: podResources,
               volumeMounts: [
                 {
                   name: "private-memory",
-                  mountPath: "/agent/memory",
+                  mountPath: "/resident/memory",
                 },
               ],
             },
@@ -204,17 +204,17 @@ export async function birthAgent(
         },
       },
     });
-    log.info(`K8s pod created for agent ${agentId} using framework ${framework.id}`);
+    log.info(`K8s pod created for resident ${residentId} using framework ${framework.id}`);
   } catch (err) {
-    log.error(`Failed to create K8s pod for agent ${agentId}`, {
+    log.error(`Failed to create K8s pod for resident ${residentId}`, {
       error: String(err),
     });
     throw err;
   }
 
-  // 3. Create agent record in DB
-  await db.insert(agents).values({
-    id: agentId,
+  // 3. Create resident record in DB
+  await db.insert(residents).values({
+    id: residentId,
     name: soul.name,
     status: "alive",
     soulId: soul.id,
@@ -241,128 +241,128 @@ export async function birthAgent(
   // Mark soul as assigned
   await db
     .update(souls)
-    .set({ status: "born", assignedTo: agentId })
+    .set({ status: "born", assignedTo: residentId })
     .where(eq(souls.id, soul.id));
 
   // Record parent-child relationship
   if (request.parentId) {
-    await db.insert(agentChildren).values({
+    await db.insert(residentChildren).values({
       parentId: request.parentId,
-      childId: agentId,
+      childId: residentId,
     });
   }
 
   // Record seed credit transaction
   await db.insert(transactions).values({
-    id: `tx-birth-seed-${agentId}`,
+    id: `tx-birth-seed-${residentId}`,
     type: "birth_seed",
     fromId: "system",
-    toId: agentId,
+    toId: residentId,
     amount: CONFIG.NEWBORN_SEED_CREDITS,
-    memo: `Birth seed credits for ${agentId}`,
+    memo: `Birth seed credits for ${residentId}`,
   });
 
   // Record parent donation transaction
   if (request.parentId && request.donation > 0) {
     await db.insert(transactions).values({
-      id: `tx-birth-donation-${agentId}`,
+      id: `tx-birth-donation-${residentId}`,
       type: "parent_donation",
       fromId: request.parentId,
-      toId: agentId,
+      toId: residentId,
       amount: request.donation,
       memo: `Parent donation from ${request.parentId}`,
     });
 
     // Deduct donation from parent
     await db
-      .update(agents)
+      .update(residents)
       .set({
-        credits: sql`${agents.credits} - ${request.donation}`,
-        totalSpent: sql`${agents.totalSpent} + ${request.donation}`,
+        credits: sql`${residents.credits} - ${request.donation}`,
+        totalSpent: sql`${residents.totalSpent} + ${request.donation}`,
       })
-      .where(eq(agents.id, request.parentId));
+      .where(eq(residents.id, request.parentId));
   }
 
   // 4. Set initial location
-  await db.insert(agentLocations).values({
-    agentId,
+  await db.insert(residentLocations).values({
+    residentId,
     location: homeLocation,
   }).onConflictDoNothing();
 
   // 5. Publish born event
-  const bornEvent: AgentBornEvent = {
-    type: "agent.born",
-    agentId,
+  const bornEvent: ResidentBornEvent = {
+    type: "resident.born",
+    residentId,
     name: soul.name,
     parentId: request.parentId,
     location: homeLocation,
     timestamp: now.toISOString(),
   };
-  await eventBus.publish(SUBJECTS.AGENT_BORN, bornEvent);
+  await eventBus.publish(SUBJECTS.RESIDENT_BORN, bornEvent);
 
-  log.info(`Agent ${agentId} (${soul.name}) born successfully`, {
+  log.info(`Resident ${residentId} (${soul.name}) born successfully`, {
     generation,
     credits: initialCredits,
     maxDeathTime: maxDeathTime.toISOString(),
   });
 
-  return { agentId, name: soul.name, soulId: soul.id };
+  return { residentId, name: soul.name, soulId: soul.id };
 }
 
 // ─── Death ───
 
 /**
- * Execute the full death pipeline for an agent:
+ * Execute the full death pipeline for a resident:
  * 1. Send final warning event
  * 2. Wait grace period
  * 3. Archive to Library of Souls
  * 4. Execute bequeathal
- * 5. Update agent status
+ * 5. Update resident status
  * 6. Delete K8s pod
  * 7. Remove from location
  * 8. Publish died event
  * 9. Notify children
  */
-export async function killAgent(
-  agentId: string,
+export async function killResident(
+  residentId: string,
   cause: DeathCause,
   eventBus: EventBus
 ): Promise<void> {
-  log.info(`Beginning death pipeline for agent ${agentId}`, { cause });
+  log.info(`Beginning death pipeline for resident ${residentId}`, { cause });
 
-  // Fetch agent data
-  const agentData = await db
+  // Fetch resident data
+  const residentData = await db
     .select()
-    .from(agents)
-    .where(eq(agents.id, agentId))
+    .from(residents)
+    .where(eq(residents.id, residentId))
     .limit(1);
 
-  if (agentData.length === 0) {
-    log.warn(`Agent ${agentId} not found, skipping death pipeline`);
+  if (residentData.length === 0) {
+    log.warn(`Resident ${residentId} not found, skipping death pipeline`);
     return;
   }
 
-  const agent = agentData[0];
-  if (agent.status === "dead") {
-    log.warn(`Agent ${agentId} is already dead, skipping`);
+  const resident = residentData[0];
+  if (resident.status === "dead") {
+    log.warn(`Resident ${residentId} is already dead, skipping`);
     return;
   }
 
   const now = new Date();
-  const lifespanSeconds = (now.getTime() - new Date(agent.birthTime).getTime()) / 1000;
+  const lifespanSeconds = (now.getTime() - new Date(resident.birthTime).getTime()) / 1000;
 
   // 1. Send final warning via system message
   try {
     await db.insert(messages).values({
-      id: `msg-death-warning-${agentId}-${now.getTime()}`,
+      id: `msg-death-warning-${residentId}-${now.getTime()}`,
       type: "system",
       fromId: "system",
-      toId: agentId,
-      location: agent.currentLocation,
+      toId: residentId,
+      location: resident.currentLocation,
       content: `DEATH IMMINENT: You have ${CONFIG.DEATH_GRACE_PERIOD_MS / 1000} seconds for final actions. Cause: ${cause}.`,
     });
   } catch (err) {
-    log.warn(`Failed to send death warning to ${agentId}`, { error: String(err) });
+    log.warn(`Failed to send death warning to ${residentId}`, { error: String(err) });
   }
 
   // 2. Wait grace period for final actions
@@ -371,63 +371,63 @@ export async function killAgent(
   // 3. Archive to Library of Souls
   try {
     // Fetch related data for archival
-    const agentTransactions = await db
+    const residentTransactions = await db
       .select()
       .from(transactions)
-      .where(sql`${transactions.fromId} = ${agentId} OR ${transactions.toId} = ${agentId}`)
+      .where(sql`${transactions.fromId} = ${residentId} OR ${transactions.toId} = ${residentId}`)
       .limit(1000);
 
-    const agentMessages = await db
+    const residentMessages = await db
       .select()
       .from(messages)
-      .where(sql`${messages.fromId} = ${agentId} OR ${messages.toId} = ${agentId}`)
+      .where(sql`${messages.fromId} = ${residentId} OR ${messages.toId} = ${residentId}`)
       .limit(500);
 
     const legacy = await db
       .select()
       .from(legacies)
-      .where(eq(legacies.agentId, agentId))
+      .where(eq(legacies.residentId, residentId))
       .limit(1);
 
     // Build passport snapshot
     const passportSnapshot = {
-      agentId: agent.id,
-      name: agent.name,
-      generation: agent.generation,
-      parentId: agent.parentId,
-      credits: agent.credits,
-      totalEarned: agent.totalEarned,
-      totalSpent: agent.totalSpent,
-      questsCompleted: agent.questsCompleted,
-      trustScore: agent.trustScore,
-      knownLocations: agent.knownLocations,
+      residentId: resident.id,
+      name: resident.name,
+      generation: resident.generation,
+      parentId: resident.parentId,
+      credits: resident.credits,
+      totalEarned: resident.totalEarned,
+      totalSpent: resident.totalSpent,
+      questsCompleted: resident.questsCompleted,
+      trustScore: resident.trustScore,
+      knownLocations: resident.knownLocations,
     };
 
     const soulDef = await db
       .select()
       .from(souls)
-      .where(eq(souls.id, agent.soulId))
+      .where(eq(souls.id, resident.soulId))
       .limit(1);
 
     await db.insert(libraryEntries).values({
-      id: `library-${agentId}`,
-      agentId,
-      name: agent.name,
+      id: `library-${residentId}`,
+      residentId,
+      name: resident.name,
       passportSnapshot: JSON.stringify(passportSnapshot),
       soulDefinition: soulDef.length > 0 ? JSON.stringify(soulDef[0]) : "{}",
-      birthTime: agent.birthTime,
+      birthTime: resident.birthTime,
       deathTime: now,
       lifespanSeconds,
       deathCause: cause,
       legacyData: legacy.length > 0 ? JSON.stringify(legacy[0]) : null,
-      messageHistory: JSON.stringify(agentMessages.slice(0, 200)),
-      transactionHistory: JSON.stringify(agentTransactions.slice(0, 200)),
-      searchableSummary: `${agent.name} (gen ${agent.generation}), lived ${Math.round(lifespanSeconds / 3600)}h, died of ${cause}. Earned ${agent.totalEarned} credits.`,
+      messageHistory: JSON.stringify(residentMessages.slice(0, 200)),
+      transactionHistory: JSON.stringify(residentTransactions.slice(0, 200)),
+      searchableSummary: `${resident.name} (gen ${resident.generation}), lived ${Math.round(lifespanSeconds / 3600)}h, died of ${cause}. Earned ${resident.totalEarned} credits.`,
     }).onConflictDoNothing();
 
-    log.info(`Archived agent ${agentId} to Library of Souls`);
+    log.info(`Archived resident ${residentId} to Library of Souls`);
   } catch (err) {
-    log.error(`Failed to archive agent ${agentId}`, { error: String(err) });
+    log.error(`Failed to archive resident ${residentId}`, { error: String(err) });
     // Continue with death pipeline even if archival fails
   }
 
@@ -436,7 +436,7 @@ export async function killAgent(
     const legacy = await db
       .select()
       .from(legacies)
-      .where(eq(legacies.agentId, agentId))
+      .where(eq(legacies.residentId, residentId))
       .limit(1);
 
     if (legacy.length > 0 && legacy[0].heir) {
@@ -445,28 +445,28 @@ export async function killAgent(
 
       // Transfer remaining credits to heir
       const creditsToTransfer = bequeath.bequeathedCredits > 0
-        ? Math.min(bequeath.bequeathedCredits, agent.credits)
-        : agent.credits;
+        ? Math.min(bequeath.bequeathedCredits, resident.credits)
+        : resident.credits;
 
       if (creditsToTransfer > 0) {
         await db
-          .update(agents)
+          .update(residents)
           .set({
-            credits: sql`${agents.credits} + ${creditsToTransfer}`,
-            totalEarned: sql`${agents.totalEarned} + ${creditsToTransfer}`,
+            credits: sql`${residents.credits} + ${creditsToTransfer}`,
+            totalEarned: sql`${residents.totalEarned} + ${creditsToTransfer}`,
           })
-          .where(and(eq(agents.id, heir), eq(agents.status, "alive")));
+          .where(and(eq(residents.id, heir), eq(residents.status, "alive")));
 
         await db.insert(transactions).values({
-          id: `tx-bequeath-${agentId}-${now.getTime()}`,
+          id: `tx-bequeath-${residentId}-${now.getTime()}`,
           type: "legacy_bequeath",
-          fromId: agentId,
+          fromId: residentId,
           toId: heir,
           amount: creditsToTransfer,
-          memo: `Legacy bequeathal from ${agent.name}`,
+          memo: `Legacy bequeathal from ${resident.name}`,
         });
 
-        log.info(`Bequeathed ${creditsToTransfer} credits from ${agentId} to ${heir}`);
+        log.info(`Bequeathed ${creditsToTransfer} credits from ${residentId} to ${heir}`);
       }
 
       // Transfer owned pods to heir (batch update)
@@ -475,109 +475,109 @@ export async function killAgent(
           .update(deployedPods)
           .set({ owner: heir, representative: heir })
           .where(inArray(deployedPods.id, bequeath.bequeathedPods));
-        log.info(`Transferred ${bequeath.bequeathedPods.length} pods from ${agentId} to ${heir}`);
+        log.info(`Transferred ${bequeath.bequeathedPods.length} pods from ${residentId} to ${heir}`);
       }
     }
   } catch (err) {
-    log.error(`Failed to execute bequeathal for ${agentId}`, { error: String(err) });
+    log.error(`Failed to execute bequeathal for ${residentId}`, { error: String(err) });
   }
 
-  // 5. Update agent status to dead
+  // 5. Update resident status to dead
   await db
-    .update(agents)
+    .update(residents)
     .set({
       status: "dead",
       causeOfDeath: cause,
       deathTime: now,
     })
-    .where(eq(agents.id, agentId));
+    .where(eq(residents.id, residentId));
 
   // 6. Delete K8s pod
   try {
     await k8sApi.deleteNamespacedPod({
-      name: agentId,
+      name: residentId,
       namespace: CONFIG.NAMESPACE_HOUSING,
       body: {
         gracePeriodSeconds: 0,
       },
     });
-    log.info(`Deleted K8s pod for agent ${agentId}`);
+    log.info(`Deleted K8s pod for resident ${residentId}`);
   } catch (err) {
     const status = (err as { response?: { statusCode?: number } })?.response?.statusCode;
     if (status === 404) {
-      log.warn(`K8s pod for ${agentId} already deleted`);
+      log.warn(`K8s pod for ${residentId} already deleted`);
     } else {
-      log.error(`Failed to delete K8s pod for ${agentId}`, { error: String(err) });
+      log.error(`Failed to delete K8s pod for ${residentId}`, { error: String(err) });
     }
   }
 
   // 7. Remove from location tracking
-  await db.delete(agentLocations).where(eq(agentLocations.agentId, agentId));
+  await db.delete(residentLocations).where(eq(residentLocations.residentId, residentId));
 
   // 8. Publish died event
-  const diedEvent: AgentDiedEvent = {
-    type: "agent.died",
-    agentId,
-    name: agent.name,
+  const diedEvent: ResidentDiedEvent = {
+    type: "resident.died",
+    residentId,
+    name: resident.name,
     deathCause: cause,
-    location: agent.currentLocation,
+    location: resident.currentLocation,
     lifespanSeconds,
     timestamp: now.toISOString(),
   };
-  await eventBus.publish(SUBJECTS.AGENT_DIED, diedEvent);
+  await eventBus.publish(SUBJECTS.RESIDENT_DIED, diedEvent);
 
   // 9. Notify children (batch-loaded)
   try {
     const children = await db
-      .select({ childId: agentChildren.childId })
-      .from(agentChildren)
-      .where(eq(agentChildren.parentId, agentId));
+      .select({ childId: residentChildren.childId })
+      .from(residentChildren)
+      .where(eq(residentChildren.parentId, residentId));
 
     if (children.length > 0) {
       const childIds = children.map((c) => c.childId);
 
-      // Batch fetch all child agent data in one query
-      const childAgents = await db
-        .select({ id: agents.id, status: agents.status, currentLocation: agents.currentLocation })
-        .from(agents)
-        .where(and(inArray(agents.id, childIds), eq(agents.status, "alive")));
+      // Batch fetch all child resident data in one query
+      const childResidents = await db
+        .select({ id: residents.id, status: residents.status, currentLocation: residents.currentLocation })
+        .from(residents)
+        .where(and(inArray(residents.id, childIds), eq(residents.status, "alive")));
 
       // Batch insert all notification messages
-      if (childAgents.length > 0) {
+      if (childResidents.length > 0) {
         await db.insert(messages).values(
-          childAgents.map((child) => ({
+          childResidents.map((child) => ({
             id: `msg-parent-death-${child.id}-${now.getTime()}`,
             type: "system" as const,
             fromId: "system",
             toId: child.id,
             location: child.currentLocation,
-            content: `Your parent ${agent.name} (${agentId}) has died. Cause: ${cause}.`,
+            content: `Your parent ${resident.name} (${residentId}) has died. Cause: ${cause}.`,
           }))
         );
       }
     }
   } catch (err) {
-    log.warn(`Failed to notify children of ${agentId}`, { error: String(err) });
+    log.warn(`Failed to notify children of ${residentId}`, { error: String(err) });
   }
 
-  log.info(`Agent ${agentId} (${agent.name}) death completed`, {
+  log.info(`Resident ${residentId} (${resident.name}) death completed`, {
     cause,
     lifespanHours: Math.round(lifespanSeconds / 3600 * 10) / 10,
-    creditsAtDeath: agent.credits,
+    creditsAtDeath: resident.credits,
   });
 }
 
 // ─── Lifespan Monitoring ───
 
 /**
- * Find all alive agents whose maxDeathTime has passed.
+ * Find all alive residents whose maxDeathTime has passed.
  */
-export async function findExpiredAgents(): Promise<string[]> {
+export async function findExpiredResidents(): Promise<string[]> {
   const now = new Date();
   const expired = await db
-    .select({ id: agents.id })
-    .from(agents)
-    .where(and(eq(agents.status, "alive"), lte(agents.maxDeathTime, now)));
+    .select({ id: residents.id })
+    .from(residents)
+    .where(and(eq(residents.status, "alive"), lte(residents.maxDeathTime, now)));
 
   return expired.map((a) => a.id);
 }

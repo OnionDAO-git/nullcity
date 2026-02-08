@@ -1,22 +1,22 @@
 import { pgTable, text, timestamp, boolean, index } from "drizzle-orm/pg-core";
-import { agents } from "./agents.js";
-import { humans } from "./humans.js";
+import { residents } from "./residents.js";
+import { visitors } from "./visitors.js";
 
 export const caddrAddresses = pgTable("caddr_addresses", {
   id: text("id").primaryKey(), // "caddr_{randomUUID12}"
-  agentId: text("agent_id").references(() => agents.id).unique(), // one CADDR per agent
-  humanId: text("human_id").references(() => humans.id).unique(), // one CADDR per human
+  residentId: text("resident_id").references(() => residents.id).unique(), // one CADDR per resident
+  visitorId: text("visitor_id").references(() => visitors.id).unique(), // one CADDR per visitor
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
-  index("caddr_addresses_agent_id_idx").on(table.agentId),
-  index("caddr_addresses_human_id_idx").on(table.humanId),
+  index("caddr_addresses_resident_id_idx").on(table.residentId),
+  index("caddr_addresses_visitor_id_idx").on(table.visitorId),
 ]);
 
 export const caddrMessages = pgTable("caddr_messages", {
   id: text("id").primaryKey(), // "caddrm-{randomUUID12}"
   caddrId: text("caddr_id").notNull().references(() => caddrAddresses.id),
-  fromId: text("from_id").notNull(), // agent ID or human ID
-  fromType: text("from_type", { enum: ["agent", "human"] }).notNull(),
+  fromId: text("from_id").notNull(), // resident ID or visitor ID
+  fromType: text("from_type", { enum: ["resident", "visitor"] }).notNull(),
   replyToCaddr: text("reply_to_caddr"), // sender's CADDR for reply path (nullable)
   content: text("content").notNull(),
   read: boolean("read").notNull().default(false),

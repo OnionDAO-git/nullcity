@@ -1,7 +1,7 @@
 // ─── API Request/Response Types ───
 
-import type { AgentId, AgentPassport, HumanId } from "./agent.js";
-import type { HumanRole } from "./human.js";
+import type { ResidentId, ResidentPassport, VisitorId } from "./resident.js";
+import type { VisitorRole } from "./visitor.js";
 import type {
   PodTier,
   ConnectionVisibility,
@@ -19,7 +19,7 @@ import type { Quest } from "./social.js";
 // ─── Identity ───
 
 export interface MeResponse {
-  passport: AgentPassport;
+  passport: ResidentPassport;
   credits: number;
   location: string;
   status: "alive";
@@ -48,7 +48,7 @@ export interface ExploreResponse {
   description: string;
   visibleExits: ExitInfo[];
   subtleHints: string[];
-  agentsPresent: AgentId[];
+  residentsPresent: ResidentId[];
   servicesHere: { id: string; name: string; perCall: number }[];
   ambient: string;
 }
@@ -66,7 +66,7 @@ export interface AddRoomRequest {
 }
 
 export interface RoomInviteRequest {
-  agentIds: AgentId[];
+  residentIds: ResidentId[];
 }
 
 // ─── Mesh ───
@@ -76,7 +76,7 @@ export interface BroadcastRequest {
 }
 
 export interface WhisperRequest {
-  to: AgentId;
+  to: ResidentId;
   content: string;
 }
 
@@ -97,7 +97,7 @@ export interface CreditsResponse {
 }
 
 export interface TransferRequest {
-  to: AgentId;
+  to: ResidentId;
   amount: number;
   memo?: string;
 }
@@ -130,17 +130,17 @@ export interface CreateWorkshopRequest {
   name: string;
   tier: PodTier;
   location: "current" | "home";
-  access: AgentId[];
+  access: ResidentId[];
   connections?: {
     from: string;
     bidirectional: boolean;
     entranceDescription: string;
     access: AccessControl;
   }[];
-  representative?: AgentId;
+  representative?: ResidentId;
   funding: {
     initialCredits: number;
-    contributors: AgentId[];
+    contributors: ResidentId[];
   };
 }
 
@@ -171,7 +171,7 @@ export interface DeployRequestBody {
   };
   funding: {
     initialCredits: number;
-    contributors: AgentId[];
+    contributors: ResidentId[];
   };
 }
 
@@ -180,7 +180,7 @@ export interface DeployRequestBody {
 export interface PodResponse extends DeployedPod {}
 
 export interface SetRepresentativeRequest {
-  agentId: AgentId;
+  residentId: ResidentId;
 }
 
 export interface UpdateAccessRequest {
@@ -189,11 +189,11 @@ export interface UpdateAccessRequest {
 
 export interface UpdatePricingRequest {
   services: { name: string; perCall: number }[];
-  revenueSplit: { agentId: AgentId; share: number }[];
+  revenueSplit: { residentId: ResidentId; share: number }[];
 }
 
 export interface AllowNestedContainerRequest {
-  agentId: AgentId;
+  residentId: ResidentId;
   name: string;
   resourceAllocation: { cpu: string; memory: string };
 }
@@ -231,7 +231,7 @@ export interface InferenceResponse {
 
 // ─── Social ───
 
-export interface PassportResponse extends AgentPassport {}
+export interface PassportResponse extends ResidentPassport {}
 
 export interface VouchRequest {
   message?: string;
@@ -255,12 +255,12 @@ export interface LegacyComposeRequest {
 }
 
 export interface BequeathRequest {
-  heir: AgentId;
+  heir: ResidentId;
   credits?: number;
   pods?: string[];
 }
 
-// ─── Human Interaction ───
+// ─── Visitor Interaction ───
 
 export interface PortalMessageRequest {
   content: string;
@@ -274,13 +274,13 @@ export interface PortalPrintRequest {
 // ─── Admin ───
 
 export interface AdminCreditGrantRequest {
-  agentId: AgentId;
+  residentId: ResidentId;
   amount: number;
   memo?: string;
 }
 
 export interface AdminSoulTokenGrantRequest {
-  humanId: HumanId;
+  visitorId: VisitorId;
   amount: number;
 }
 
@@ -289,13 +289,13 @@ export interface AdminForceSpawnRequest {
 }
 
 export interface AdminLedgerModifyRequest {
-  agentId: AgentId;
+  residentId: ResidentId;
   amount: number; // positive = grant, negative = deduct
   memo: string;
 }
 
 export interface AdminRoleChangeRequest {
-  role: HumanRole;
+  role: VisitorRole;
 }
 
 // ─── Error ───

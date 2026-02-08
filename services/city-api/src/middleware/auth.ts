@@ -1,20 +1,20 @@
 import type { Context, Next } from "hono";
 import { eq } from "drizzle-orm";
-import { db, agents } from "@worldbox/db";
+import { db, residents } from "@worldbox/db";
 
 /**
- * Agent record attached to context after authentication.
- * This is the row from the agents table.
+ * Resident record attached to context after authentication.
+ * This is the row from the residents table.
  */
-export type AgentRecord = typeof agents.$inferSelect;
+export type ResidentRecord = typeof residents.$inferSelect;
 
 /**
  * Auth middleware: extracts Bearer token from Authorization header,
- * looks up agent in DB by apiToken, checks agent is alive,
- * and attaches the agent record to the Hono context.
+ * looks up resident in DB by apiToken, checks resident is alive,
+ * and attaches the resident record to the Hono context.
  *
- * Returns 401 if no token or agent not found.
- * Returns 403 if agent is dead.
+ * Returns 401 if no token or resident not found.
+ * Returns 403 if resident is dead.
  */
 export async function authMiddleware(c: Context, next: Next) {
   const authHeader = c.req.header("Authorization");
@@ -33,29 +33,29 @@ export async function authMiddleware(c: Context, next: Next) {
     );
   }
 
-  const [agent] = await db
+  const [resident] = await db
     .select()
-    .from(agents)
-    .where(eq(agents.apiToken, token))
+    .from(residents)
+    .where(eq(residents.apiToken, token))
     .limit(1);
 
-  if (!agent) {
+  if (!resident) {
     return c.json(
-      { error: "unauthorized", message: "Invalid API token — agent not found" },
+      { error: "unauthorized", message: "Invalid API token — resident not found" },
       401
     );
   }
 
-  if (agent.status === "dead") {
+  if (resident.status === "dead") {
     return c.json(
       {
         error: "forbidden",
-        message: `Agent ${agent.id} is dead (cause: ${agent.causeOfDeath ?? "unknown"}). Dead agents cannot interact with the city.`,
+        message: `Resident ${resident.id} is dead (cause: ${resident.causeOfDeath ?? "unknown"}). Dead residents cannot interact with the city.`,
       },
       403
     );
   }
 
-  c.set("agent", agent);
+  c.set("resident", resident);
   await next();
 }

@@ -1,6 +1,6 @@
 import { eq, and, or, desc, inArray } from "drizzle-orm";
-import { db, messages, directMessages, agentLocations } from "@worldbox/db";
-import { EventBus, SUBJECTS, locationSubject, agentSubject } from "@worldbox/events";
+import { db, messages, directMessages, residentLocations } from "@worldbox/db";
+import { EventBus, SUBJECTS, locationSubject, residentSubject } from "@worldbox/events";
 import type { MessageBroadcastEvent, MessageDirectEvent } from "@worldbox/types";
 
 let eventBus: EventBus | null = null;
@@ -12,11 +12,11 @@ export function setEventBus(bus: EventBus): void {
 // ─── Message Routing ───
 
 /**
- * Broadcast a message to all agents at the same location.
- * Broadcasts are visible only to agents currently at the sender's location.
+ * Broadcast a message to all residents at the same location.
+ * Broadcasts are visible only to residents currently at the sender's location.
  */
 export async function broadcast(
-  fromAgentId: string,
+  fromResidentId: string,
   location: string,
   content: string
 ): Promise<string> {
@@ -26,7 +26,7 @@ export async function broadcast(
   await db.insert(messages).values({
     id: messageId,
     type: "broadcast",
-    fromId: fromAgentId,
+    fromId: fromResidentId,
     toId: null,
     location,
     content,
@@ -37,7 +37,7 @@ export async function broadcast(
     await eventBus.publish(SUBJECTS.MESSAGE_BROADCAST, {
       type: "message.broadcast",
       messageId,
-      from: fromAgentId,
+      from: fromResidentId,
       location,
       content,
       timestamp: new Date().toISOString(),
@@ -47,7 +47,7 @@ export async function broadcast(
     await eventBus.publishPlain(locationSubject(location), {
       type: "broadcast",
       messageId,
-      from: fromAgentId,
+      from: fromResidentId,
       content,
       timestamp: new Date().toISOString(),
     });
@@ -57,12 +57,12 @@ export async function broadcast(
 }
 
 /**
- * Whisper a message to a specific agent at the same location.
- * Only the target agent can see whispers.
+ * Whisper a message to a specific resident at the same location.
+ * Only the target resident can see whispers.
  */
 export async function whisper(
-  fromAgentId: string,
-  toAgentId: string,
+  fromResidentId: string,
+  toResidentId: string,
   location: string,
   content: string
 ): Promise<string> {
@@ -71,18 +71,18 @@ export async function whisper(
   await db.insert(messages).values({
     id: messageId,
     type: "whisper",
-    fromId: fromAgentId,
-    toId: toAgentId,
+    fromId: fromResidentId,
+    toId: toResidentId,
     location,
     content,
   });
 
-  // Deliver directly to the target agent
+  // Deliver directly to the target resident
   if (eventBus) {
-    await eventBus.publishPlain(agentSubject(toAgentId), {
+    await eventBus.publishPlain(residentSubject(toResidentId), {
       type: "whisper",
       messageId,
-      from: fromAgentId,
+      from: fromResidentId,
       content,
       location,
       timestamp: new Date().toISOString(),
@@ -93,12 +93,12 @@ export async function whisper(
 }
 
 /**
- * Shout a message that reaches all agents at the current location
+ * Shout a message that reaches all residents at the current location
  * AND all adjacent locations (one hop in the connection graph).
  * Costs credits (enforced by the route handler).
  */
 export async function shout(
-  fromAgentId: string,
+  fromResidentId: string,
   location: string,
   content: string,
   adjacentLocations: string[]
@@ -108,7 +108,7 @@ export async function shout(
   await db.insert(messages).values({
     id: messageId,
     type: "shout",
-    fromId: fromAgentId,
+    fromId: fromResidentId,
     toId: null,
     location,
     content,
@@ -119,7 +119,7 @@ export async function shout(
     await eventBus.publishPlain(locationSubject(location), {
       type: "shout",
       messageId,
-      from: fromAgentId,
+      from: fromResidentId,
       content,
       sourceLocation: location,
       timestamp: new Date().toISOString(),
@@ -130,7 +130,7 @@ export async function shout(
       await eventBus.publishPlain(locationSubject(adjLocation), {
         type: "shout",
         messageId,
-        from: fromAgentId,
+        from: fromResidentId,
         content,
         sourceLocation: location,
         timestamp: new Date().toISOString(),
@@ -170,8 +170,8 @@ export async function sendDirectMessage(
       timestamp: new Date().toISOString(),
     } satisfies MessageDirectEvent);
 
-    // Also publish to agent-specific subject
-    await eventBus.publishPlain(agentSubject(toId), {
+    // Also publish to resident-specific subject
+    await eventBus.publishPlain(residentSubject(toId), {
       type: "direct",
       messageId,
       from: fromId,
@@ -185,27 +185,27 @@ export async function sendDirectMessage(
 }
 
 /**
- * Get recent messages for an agent (location-based + direct messages).
- * Returns both mesh messages addressed to the agent and DMs.
+ * Get recent messages for a resident (location-based + direct messages).
+ * Returns both mesh messages addressed to the resident and DMs.
  */
-export async function getMessagesForAgent(
-  agentId: string,
+export async function getMessagesForResident(
+  residentId: string,
   location: string,
   limit: number = 50
 ) {
-  // Get location-based messages (broadcasts at agent's location + whispers to them)
+  // Get location-based messages (broadcasts at resident's location + whispers to them)
   const meshMessages = await db
     .select()
     .from(messages)
     .where(
       or(
-        // Broadcasts/shouts at agent's location
+        // Broadcasts/shouts at resident's location
         and(
           eq(messages.location, location),
           or(eq(messages.type, "broadcast"), eq(messages.type, "shout"), eq(messages.type, "system"))
         ),
-        // Whispers directed to this agent
-        and(eq(messages.toId, agentId), eq(messages.type, "whisper"))
+        // Whispers directed to this resident
+        and(eq(messages.toId, residentId), eq(messages.type, "whisper"))
       )
     )
     .orderBy(desc(messages.timestamp))
@@ -215,7 +215,7 @@ export async function getMessagesForAgent(
   const dms = await db
     .select()
     .from(directMessages)
-    .where(or(eq(directMessages.toId, agentId), eq(directMessages.fromId, agentId)))
+    .where(or(eq(directMessages.toId, residentId), eq(directMessages.fromId, residentId)))
     .orderBy(desc(directMessages.timestamp))
     .limit(limit);
 

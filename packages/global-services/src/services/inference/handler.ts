@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import type { GlobalServiceModule, ServiceDependencies, AgentContext } from "../../types.js";
+import type { GlobalServiceModule, ServiceDependencies, ResidentContext } from "../../types.js";
 import { checkAvailability, deductCredits, rateLimiter } from "../../middleware.js";
 import { manifest } from "./manifest.js";
 import {
@@ -159,7 +159,7 @@ export const inferenceModule: GlobalServiceModule = {
         );
       }
 
-      const agent = c.get("agent") as AgentContext;
+      const resident = c.get("resident") as ResidentContext;
       const allMessageText = messages.map((m) => m.content).join(" ");
       const estimate = estimateCostFromText(
         model,
@@ -180,8 +180,8 @@ export const inferenceModule: GlobalServiceModule = {
           inputCostPer1MTokens: estimate.inputCostPer1M,
           outputCostPer1MTokens: estimate.outputCostPer1M,
         },
-        balance: agent.credits,
-        sufficient: agent.credits >= estimate.totalCost,
+        balance: resident.credits,
+        sufficient: resident.credits >= estimate.totalCost,
       });
     });
 
@@ -240,7 +240,7 @@ export const inferenceModule: GlobalServiceModule = {
       }
 
       // 3. Estimate cost and verify sufficient credits
-      const agent = c.get("agent") as AgentContext;
+      const resident = c.get("resident") as ResidentContext;
       const allMessageText = messages.map((m) => m.content).join(" ");
       const estimate = estimateCostFromText(
         model,
@@ -248,11 +248,11 @@ export const inferenceModule: GlobalServiceModule = {
         options?.maxTokens ?? 4096
       );
 
-      if (agent.credits < estimate.totalCost) {
+      if (resident.credits < estimate.totalCost) {
         return c.json(
           {
             error: "insufficient_credits",
-            balance: agent.credits,
+            balance: resident.credits,
             estimatedCost: estimate.totalCost,
           },
           402
@@ -267,7 +267,7 @@ export const inferenceModule: GlobalServiceModule = {
         const message =
           err instanceof Error ? err.message : "Unknown provider error";
         console.error(
-          `[inference] Provider error for agent ${agent.id}:`,
+          `[inference] Provider error for resident ${resident.id}:`,
           message
         );
         return c.json(
@@ -290,16 +290,16 @@ export const inferenceModule: GlobalServiceModule = {
       try {
         await deductCredits(
           deps,
-          agent.id,
+          resident.id,
           actualCost.totalCost,
           "inference",
           `${model} (${providerResponse.usage.inputTokens} in / ${providerResponse.usage.outputTokens} out)`
         );
       } catch (err) {
         // Billing failure after successful inference: log but still return the result.
-        // The agent already consumed the provider resources.
+        // The resident already consumed the provider resources.
         console.error(
-          `[inference] Billing error for agent ${agent.id}:`,
+          `[inference] Billing error for resident ${resident.id}:`,
           err
         );
       }

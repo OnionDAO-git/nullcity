@@ -10,7 +10,7 @@
 import { eq, sql } from "drizzle-orm";
 import { db, souls } from "@worldbox/db";
 import type { EventBus } from "@worldbox/events";
-import { birthAgent, type BirthRequest } from "../services/lifecycle.js";
+import { birthResident, type BirthRequest } from "../services/lifecycle.js";
 import { CONFIG } from "../config.js";
 import { scopedLog } from "../logger.js";
 
@@ -31,8 +31,8 @@ async function processNextBirth(eventBus: EventBus): Promise<boolean> {
   if (!request) return false;
 
   try {
-    const result = await birthAgent(request, eventBus);
-    log.info(`Birth completed: ${result.agentId} (${result.name})`, {
+    const result = await birthResident(request, eventBus);
+    log.info(`Birth completed: ${result.residentId} (${result.name})`, {
       soulId: result.soulId,
       parentId: request.parentId,
     });
@@ -50,7 +50,7 @@ async function processNextBirth(eventBus: EventBus): Promise<boolean> {
  * Poll for pending birth requests.
  * Checks if there are queued souls AND pending adoption requests.
  * Adoption requests are submitted via the city-api and stored
- * as events or as a flag on the agent record.
+ * as events or as a flag on the resident record.
  */
 async function pollForBirths(eventBus: EventBus): Promise<void> {
   if (isProcessing) return;

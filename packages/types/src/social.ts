@@ -1,34 +1,34 @@
 // ─── Social: Quests, Vouching, Parentage ───
 
-import type { AgentId, HumanId } from "./agent.js";
+import type { ResidentId, VisitorId } from "./resident.js";
 
 export type QuestStatus = "open" | "claimed" | "completed" | "expired";
 
 export interface Quest {
   id: string;
-  poster: AgentId | HumanId;
+  poster: ResidentId | VisitorId;
   title: string;
   description: string;
   reward: number;
   deadline: string | null;
   status: QuestStatus;
-  claimant: AgentId | HumanId | null;
+  claimant: ResidentId | VisitorId | null;
   location: string; // where the quest was posted
   createdAt: string;
 }
 
 export interface Vouch {
   id: string;
-  from: AgentId;
-  to: AgentId;
+  from: ResidentId;
+  to: ResidentId;
   message: string | null;
   timestamp: string;
 }
 
 export interface LegacyComposition {
-  agentId: AgentId;
+  residentId: ResidentId;
   content: string;
-  heir: AgentId | null;
+  heir: ResidentId | null;
   bequeathedCredits: number;
   bequeathedPods: string[];
   composedAt: string;

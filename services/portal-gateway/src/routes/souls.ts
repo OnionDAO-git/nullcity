@@ -1,22 +1,22 @@
 // ─── Soul Submission Routes ───
 //
-// POST /v1/souls         — Submit a soul to the threshold (human auth)
-// GET  /v1/souls         — List human's submitted souls (human auth)
-// GET  /v1/souls/:id     — Get soul status (human auth)
+// POST /v1/souls         — Submit a soul to the threshold (visitor auth)
+// GET  /v1/souls         — List visitor's submitted souls (visitor auth)
+// GET  /v1/souls/:id     — Get soul status (visitor auth)
 // GET  /v1/frameworks    — List available frameworks (no auth)
 
 import { Hono } from "hono";
 import { z } from "zod";
 import { eq, and, desc, sql } from "drizzle-orm";
-import { db, souls, frameworks, humans } from "@worldbox/db";
-import { getHumanByToken } from "../services/human-agent.js";
+import { db, souls, frameworks, visitors } from "@worldbox/db";
+import { getVisitorByToken } from "../services/visitor.js";
 import type { FrameworkEnvVar } from "@worldbox/types";
 
 export const soulRoutes = new Hono();
 
-// ─── Helper: Extract human token ───
+// ─── Helper: Extract visitor token ───
 
-function extractHumanToken(authHeader: string | undefined): string | null {
+function extractVisitorToken(authHeader: string | undefined): string | null {
   if (!authHeader) return null;
   if (authHeader.startsWith("Bearer ")) return authHeader.slice(7);
   return authHeader;
@@ -58,17 +58,17 @@ const createSoulSchema = z.object({
 });
 
 soulRoutes.post("/souls", async (c) => {
-  const token = extractHumanToken(c.req.header("Authorization"));
+  const token = extractVisitorToken(c.req.header("Authorization"));
   if (!token) {
     return c.json({ error: "unauthorized", message: "Missing Authorization header" }, 401);
   }
 
-  const human = await getHumanByToken(token);
-  if (!human) {
+  const visitor = await getVisitorByToken(token);
+  if (!visitor) {
     return c.json({ error: "unauthorized", message: "Invalid token" }, 401);
   }
 
-  if (human.soulTokens < 1) {
+  if (visitor.soulTokens < 1) {
     return c.json({ error: "insufficient_soul_tokens", message: "You need at least 1 soul token to submit a soul" }, 402);
   }
 
@@ -155,7 +155,7 @@ soulRoutes.post("/souls", async (c) => {
     moralAlignment: data.moralAlignment,
     quirksAndTraits: data.quirksAndTraits,
     dormantTriggers: data.dormantTriggers,
-    creatorId: human.id,
+    creatorId: visitor.id,
     frameworkId: data.frameworkId,
     frameworkConfig: data.frameworkConfig,
     status: "queued",
@@ -164,9 +164,9 @@ soulRoutes.post("/souls", async (c) => {
 
   // Deduct 1 soul token
   await db
-    .update(humans)
-    .set({ soulTokens: sql`${humans.soulTokens} - 1` })
-    .where(eq(humans.id, human.id));
+    .update(visitors)
+    .set({ soulTokens: sql`${visitors.soulTokens} - 1` })
+    .where(eq(visitors.id, visitor.id));
 
   return c.json(
     {
@@ -180,27 +180,27 @@ soulRoutes.post("/souls", async (c) => {
   );
 });
 
-// ─── GET /souls — List human's submitted souls ───
+// ─── GET /souls — List visitor's submitted souls ───
 
 soulRoutes.get("/souls", async (c) => {
-  const token = extractHumanToken(c.req.header("Authorization"));
+  const token = extractVisitorToken(c.req.header("Authorization"));
   if (!token) {
     return c.json({ error: "unauthorized", message: "Missing Authorization header" }, 401);
   }
 
-  const human = await getHumanByToken(token);
-  if (!human) {
+  const visitor = await getVisitorByToken(token);
+  if (!visitor) {
     return c.json({ error: "unauthorized", message: "Invalid token" }, 401);
   }
 
-  const humanSouls = await db
+  const visitorSouls = await db
     .select()
     .from(souls)
-    .where(eq(souls.creatorId, human.id))
+    .where(eq(souls.creatorId, visitor.id))
     .orderBy(desc(souls.createdAt));
 
   return c.json({
-    souls: humanSouls.map((s) => ({
+    souls: visitorSouls.map((s) => ({
       soulId: s.id,
       name: s.name,
       frameworkId: s.frameworkId,
@@ -216,13 +216,13 @@ soulRoutes.get("/souls", async (c) => {
 // ─── GET /souls/:id — Get soul status ───
 
 soulRoutes.get("/souls/:id", async (c) => {
-  const token = extractHumanToken(c.req.header("Authorization"));
+  const token = extractVisitorToken(c.req.header("Authorization"));
   if (!token) {
     return c.json({ error: "unauthorized", message: "Missing Authorization header" }, 401);
   }
 
-  const human = await getHumanByToken(token);
-  if (!human) {
+  const visitor = await getVisitorByToken(token);
+  if (!visitor) {
     return c.json({ error: "unauthorized", message: "Invalid token" }, 401);
   }
 
@@ -230,7 +230,7 @@ soulRoutes.get("/souls/:id", async (c) => {
   const [soul] = await db
     .select()
     .from(souls)
-    .where(and(eq(souls.id, soulId), eq(souls.creatorId, human.id)))
+    .where(and(eq(souls.id, soulId), eq(souls.creatorId, visitor.id)))
     .limit(1);
 
   if (!soul) {

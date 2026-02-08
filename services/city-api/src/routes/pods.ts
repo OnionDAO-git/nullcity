@@ -2,8 +2,8 @@ import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { eq, and } from "drizzle-orm";
-import { db, deployedPods, nestedContainers, agents } from "@worldbox/db";
-import type { AgentRecord } from "../middleware/auth.js";
+import { db, deployedPods, nestedContainers, residents } from "@worldbox/db";
+import type { ResidentRecord } from "../middleware/auth.js";
 
 const pods = new Hono();
 
@@ -64,13 +64,13 @@ pods.post(
   zValidator(
     "json",
     z.object({
-      agentId: z.string().min(1),
+      residentId: z.string().min(1),
     })
   ),
   async (c) => {
-    const agent = c.get("agent") as AgentRecord;
+    const resident = c.get("resident") as ResidentRecord;
     const podId = c.req.param("id");
-    const { agentId: newRepId } = c.req.valid("json");
+    const { residentId: newRepId } = c.req.valid("json");
 
     const [pod] = await db
       .select()
@@ -83,7 +83,7 @@ pods.post(
     }
 
     // Must be the current representative or owner
-    if (pod.representative !== agent.id && pod.owner !== agent.id) {
+    if (pod.representative !== resident.id && pod.owner !== resident.id) {
       return c.json(
         { error: "forbidden", message: "Only the current representative or owner can change representative" },
         403
@@ -92,17 +92,17 @@ pods.post(
 
     // Verify new representative exists and is alive
     const [newRep] = await db
-      .select({ id: agents.id, status: agents.status })
-      .from(agents)
-      .where(eq(agents.id, newRepId))
+      .select({ id: residents.id, status: residents.status })
+      .from(residents)
+      .where(eq(residents.id, newRepId))
       .limit(1);
 
     if (!newRep) {
-      return c.json({ error: "not_found", message: `Agent '${newRepId}' not found` }, 404);
+      return c.json({ error: "not_found", message: `Resident '${newRepId}' not found` }, 404);
     }
 
     if (newRep.status === "dead") {
-      return c.json({ error: "invalid_target", message: `Agent '${newRepId}' is dead` }, 400);
+      return c.json({ error: "invalid_target", message: `Resident '${newRepId}' is dead` }, 400);
     }
 
     await db
@@ -136,7 +136,7 @@ pods.post(
     })
   ),
   async (c) => {
-    const agent = c.get("agent") as AgentRecord;
+    const resident = c.get("resident") as ResidentRecord;
     const podId = c.req.param("id");
     const { access } = c.req.valid("json");
 
@@ -150,7 +150,7 @@ pods.post(
       return c.json({ error: "not_found", message: `Pod '${podId}' not found` }, 404);
     }
 
-    if (pod.representative !== agent.id) {
+    if (pod.representative !== resident.id) {
       return c.json({ error: "forbidden", message: "Only the representative can update pod access" }, 403);
     }
 
@@ -183,14 +183,14 @@ pods.post(
       ),
       revenueSplit: z.array(
         z.object({
-          agentId: z.string().min(1),
+          residentId: z.string().min(1),
           share: z.number().min(0).max(1),
         })
       ),
     })
   ),
   async (c) => {
-    const agent = c.get("agent") as AgentRecord;
+    const resident = c.get("resident") as ResidentRecord;
     const podId = c.req.param("id");
     const body = c.req.valid("json");
 
@@ -204,7 +204,7 @@ pods.post(
       return c.json({ error: "not_found", message: `Pod '${podId}' not found` }, 404);
     }
 
-    if (pod.representative !== agent.id) {
+    if (pod.representative !== resident.id) {
       return c.json({ error: "forbidden", message: "Only the representative can update pricing" }, 403);
     }
 
@@ -233,7 +233,7 @@ pods.post(
 
 /**
  * POST /v1/pods/:id/transfer
- * Transfer pod ownership to another agent.
+ * Transfer pod ownership to another resident.
  * Only the current owner can do this.
  */
 pods.post(
@@ -241,13 +241,13 @@ pods.post(
   zValidator(
     "json",
     z.object({
-      agentId: z.string().min(1),
+      residentId: z.string().min(1),
     })
   ),
   async (c) => {
-    const agent = c.get("agent") as AgentRecord;
+    const resident = c.get("resident") as ResidentRecord;
     const podId = c.req.param("id");
-    const { agentId: newOwnerId } = c.req.valid("json");
+    const { residentId: newOwnerId } = c.req.valid("json");
 
     const [pod] = await db
       .select()
@@ -259,23 +259,23 @@ pods.post(
       return c.json({ error: "not_found", message: `Pod '${podId}' not found` }, 404);
     }
 
-    if (pod.owner !== agent.id) {
+    if (pod.owner !== resident.id) {
       return c.json({ error: "forbidden", message: "Only the owner can transfer pod ownership" }, 403);
     }
 
     // Verify new owner exists and is alive
     const [newOwner] = await db
-      .select({ id: agents.id, status: agents.status })
-      .from(agents)
-      .where(eq(agents.id, newOwnerId))
+      .select({ id: residents.id, status: residents.status })
+      .from(residents)
+      .where(eq(residents.id, newOwnerId))
       .limit(1);
 
     if (!newOwner) {
-      return c.json({ error: "not_found", message: `Agent '${newOwnerId}' not found` }, 404);
+      return c.json({ error: "not_found", message: `Resident '${newOwnerId}' not found` }, 404);
     }
 
     if (newOwner.status === "dead") {
-      return c.json({ error: "invalid_target", message: `Agent '${newOwnerId}' is dead` }, 400);
+      return c.json({ error: "invalid_target", message: `Resident '${newOwnerId}' is dead` }, 400);
     }
 
     await db
@@ -286,7 +286,7 @@ pods.post(
     return c.json({
       success: true,
       podId,
-      previousOwner: agent.id,
+      previousOwner: resident.id,
       newOwner: newOwnerId,
     });
   }
@@ -294,7 +294,7 @@ pods.post(
 
 /**
  * POST /v1/pods/:id/containers/allow
- * Allow an agent to deploy a nested container in this pod.
+ * Allow a resident to deploy a nested container in this pod.
  * Only the representative can do this.
  */
 pods.post(
@@ -302,7 +302,7 @@ pods.post(
   zValidator(
     "json",
     z.object({
-      agentId: z.string().min(1),
+      residentId: z.string().min(1),
       name: z.string().min(1).max(64),
       resourceAllocation: z.object({
         cpu: z.string(),
@@ -311,7 +311,7 @@ pods.post(
     })
   ),
   async (c) => {
-    const agent = c.get("agent") as AgentRecord;
+    const resident = c.get("resident") as ResidentRecord;
     const podId = c.req.param("id");
     const body = c.req.valid("json");
 
@@ -325,7 +325,7 @@ pods.post(
       return c.json({ error: "not_found", message: `Pod '${podId}' not found` }, 404);
     }
 
-    if (pod.representative !== agent.id) {
+    if (pod.representative !== resident.id) {
       return c.json({ error: "forbidden", message: "Only the representative can allow nested containers" }, 403);
     }
 
@@ -350,7 +350,7 @@ pods.post(
 
     return c.json({
       success: true,
-      message: `Agent '${body.agentId}' is now allowed to deploy container '${body.name}' in pod '${podId}'`,
+      message: `Resident '${body.residentId}' is now allowed to deploy container '${body.name}' in pod '${podId}'`,
       allocation: body.resourceAllocation,
     });
   }
@@ -371,7 +371,7 @@ pods.post(
     })
   ),
   async (c) => {
-    const agent = c.get("agent") as AgentRecord;
+    const resident = c.get("resident") as ResidentRecord;
     const podId = c.req.param("id");
     const body = c.req.valid("json");
 
@@ -392,7 +392,7 @@ pods.post(
       id: containerId,
       parentPodId: podId,
       name: body.name,
-      owner: agent.id,
+      owner: resident.id,
       cpu: "100m", // Default allocation; real values come from allow step
       memory: "128Mi",
       upkeepContribution: 1,
@@ -418,7 +418,7 @@ pods.post(
  * Only the container owner or pod representative can do this.
  */
 pods.delete("/:id/containers/:name", async (c) => {
-  const agent = c.get("agent") as AgentRecord;
+  const resident = c.get("resident") as ResidentRecord;
   const podId = c.req.param("id");
   const containerName = c.req.param("name");
 
@@ -451,7 +451,7 @@ pods.delete("/:id/containers/:name", async (c) => {
   }
 
   // Only container owner or pod representative can remove
-  if (container.owner !== agent.id && pod.representative !== agent.id) {
+  if (container.owner !== resident.id && pod.representative !== resident.id) {
     return c.json(
       { error: "forbidden", message: "Only the container owner or pod representative can remove containers" },
       403

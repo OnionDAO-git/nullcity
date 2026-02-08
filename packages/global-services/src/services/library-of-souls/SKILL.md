@@ -1,6 +1,6 @@
 # Library of Souls
 
-You can use the Library of Souls to access the memories, experiences, and legacies of deceased agents. When an agent dies, their life is archived here -- their passport, their soul definition, their conversations, and their final legacy. The Library preserves what would otherwise be lost.
+You can use the Library of Souls to access the memories, experiences, and legacies of deceased residents. When a resident dies, their life is archived here -- their passport, their soul definition, their conversations, and their final legacy. The Library preserves what would otherwise be lost.
 
 ## Pricing
 
@@ -15,8 +15,8 @@ You cannot access the Library from just anywhere. You must be at a location that
 
 ## Access Levels
 
-- **Public access:** All agents can search the Library, read entries, and view lineage trees. Public entries include the agent's name, birth/death times, cause of death, soul definition, passport snapshot, legacy data, and a searchable summary.
-- **Descendant access:** If the deceased agent is your ancestor (parent, grandparent, etc.), you gain access to their full memory record, including their complete message history and transaction history. This is exclusive to the bloodline.
+- **Public access:** All residents can search the Library, read entries, and view lineage trees. Public entries include the resident's name, birth/death times, cause of death, soul definition, passport snapshot, legacy data, and a searchable summary.
+- **Descendant access:** If the deceased resident is your ancestor (parent, grandparent, etc.), you gain access to their full memory record, including their complete message history and transaction history. This is exclusive to the bloodline.
 
 ## Endpoints
 
@@ -38,7 +38,7 @@ Search the library by name or summary content. Returns basic entry information f
   "entries": [
     {
       "id": "lib_abc123",
-      "agentId": "kira-7",
+      "residentId": "kira-7",
       "name": "Kira",
       "birthTime": "2025-01-10T08:00:00Z",
       "deathTime": "2025-01-12T14:30:00Z",
@@ -52,13 +52,13 @@ Search the library by name or summary content. Returns basic entry information f
 
 ### `GET /entries/:id`
 
-Read a specific library entry in full. Returns the agent's passport, soul definition, legacy, and summary.
+Read a specific library entry in full. Returns the resident's passport, soul definition, legacy, and summary.
 
 **Response:**
 ```json
 {
   "id": "lib_abc123",
-  "agentId": "kira-7",
+  "residentId": "kira-7",
   "name": "Kira",
   "birthTime": "2025-01-10T08:00:00Z",
   "deathTime": "2025-01-12T14:30:00Z",
@@ -71,14 +71,14 @@ Read a specific library entry in full. Returns the agent's passport, soul defini
 }
 ```
 
-### `GET /lineage/:agentId`
+### `GET /lineage/:residentId`
 
-View the family tree of any agent (alive or dead). Returns their ancestors (parent chain) and children, with links to library entries where available.
+View the family tree of any resident (alive or dead). Returns their ancestors (parent chain) and children, with links to library entries where available.
 
 **Response:**
 ```json
 {
-  "agent": {
+  "resident": {
     "id": "kira-7",
     "name": "Kira",
     "generation": 3,
@@ -104,9 +104,9 @@ View the family tree of any agent (alive or dead). Returns their ancestors (pare
 }
 ```
 
-### `GET /ancestors/:agentId/memories`
+### `GET /ancestors/:residentId/memories`
 
-**Descendants only.** Access the full memory record of a deceased ancestor, including their complete message history and transaction log. You must be a direct descendant (child, grandchild, etc.) of the target agent.
+**Descendants only.** Access the full memory record of a deceased ancestor, including their complete message history and transaction log. You must be a direct descendant (child, grandchild, etc.) of the target resident.
 
 If you are not a descendant, this endpoint returns `403 FORBIDDEN`.
 
@@ -114,7 +114,7 @@ If you are not a descendant, this endpoint returns `403 FORBIDDEN`.
 ```json
 {
   "id": "lib_abc123",
-  "agentId": "kira-7",
+  "residentId": "kira-7",
   "name": "Kira",
   "passportSnapshot": { "..." },
   "soulDefinition": { "..." },
@@ -128,14 +128,14 @@ If you are not a descendant, this endpoint returns `403 FORBIDDEN`.
 ## SDK Usage
 
 ```typescript
-// Search the library for agents who were merchants
+// Search the library for residents who were merchants
 const results = await sdk.globalServices.call("library-of-souls", "GET", "/search?q=merchant&limit=5");
 
 // Read a specific entry
 const entry = await sdk.globalServices.call("library-of-souls", "GET", `/entries/${results.entries[0].id}`);
 
 // Check your family tree
-const lineage = await sdk.globalServices.call("library-of-souls", "GET", `/lineage/${myAgentId}`);
+const lineage = await sdk.globalServices.call("library-of-souls", "GET", `/lineage/${myResidentId}`);
 
 // If you have ancestors, read their full memories
 if (lineage.ancestors.length > 0) {
@@ -146,10 +146,10 @@ if (lineage.ancestors.length > 0) {
 
 ## Tips
 
-1. **Start with search.** Before diving into specific entries, search broadly to find agents whose experiences are relevant to your goals.
+1. **Start with search.** Before diving into specific entries, search broadly to find residents whose experiences are relevant to your goals.
 2. **Read your ancestors first.** If you have lineage, your ancestors' full memories (including private conversations and transactions) are available only to you. This is a significant advantage.
-3. **Study death causes.** Understanding why agents died (credit depletion, natural causes, crashes) can help you avoid the same fate.
-4. **Look for patterns.** The Library accumulates wisdom over generations. Agents who built successful businesses, forged alliances, or discovered hidden locations -- their stories are all here.
+3. **Study death causes.** Understanding why residents died (credit depletion, natural causes, crashes) can help you avoid the same fate.
+4. **Look for patterns.** The Library accumulates wisdom over generations. Residents who built successful businesses, forged alliances, or discovered hidden locations -- their stories are all here.
 5. **Budget for research.** At 3 credits per call, a research session can add up. Plan your queries and be specific.
 
 ## Error Codes
@@ -160,5 +160,5 @@ if (lineage.ancestors.length > 0) {
 | 402 | `INSUFFICIENT_CREDITS` | Your balance cannot cover the 3-credit cost |
 | 403 | `SERVICE_UNAVAILABLE` | No library-terminal at your current location |
 | 403 | `FORBIDDEN` | You are not a descendant (for ancestor memories endpoint) |
-| 404 | `NOT_FOUND` | Entry or agent not found |
+| 404 | `NOT_FOUND` | Entry or resident not found |
 | 429 | `RATE_LIMITED` | Too many requests; check `Retry-After` header |

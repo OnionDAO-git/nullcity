@@ -6,7 +6,7 @@
 //
 //   1. Portal stations  - physical installations that bridge OnionDAO to Null City
 //   2. Dashboard observers - real-time city monitoring UI
-//   3. Human users      - direct communication with agents
+//   3. Visitors         - direct communication with residents
 
 import type { ServerWebSocket } from "bun";
 import {
@@ -21,7 +21,7 @@ const activeConnections = new Set<ServerWebSocket<PortalSessionData>>();
 /**
  * Called when a new WebSocket connection is established.
  * The connection is unauthenticated at this point; the client must send
- * a portal_connect, dashboard_connect, or human_auth message to identify itself.
+ * a portal_connect, dashboard_connect, or visitor_auth message to identify itself.
  */
 export function onWebSocketOpen(ws: ServerWebSocket<PortalSessionData>): void {
   activeConnections.add(ws);
@@ -41,7 +41,7 @@ export function onWebSocketMessage(
 
 /**
  * Called when a WebSocket connection is closed (by either side).
- * Cleans up portal/dashboard/human connection state.
+ * Cleans up portal/dashboard/visitor connection state.
  */
 export function onWebSocketClose(ws: ServerWebSocket<PortalSessionData>): void {
   activeConnections.delete(ws);

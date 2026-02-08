@@ -2,8 +2,8 @@ import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { eq, and, or } from "drizzle-orm";
-import { db, connectionRequests, deployedPods, agents } from "@worldbox/db";
-import type { AgentRecord } from "../middleware/auth.js";
+import { db, connectionRequests, deployedPods, residents } from "@worldbox/db";
+import type { ResidentRecord } from "../middleware/auth.js";
 import { requireCredits } from "../middleware/credits.js";
 import { connectionCost } from "@worldbox/types";
 import type { ConnectionVisibility } from "@worldbox/types";
@@ -23,7 +23,7 @@ const connectionsRouter = new Hono();
 /**
  * POST /v1/connections/request
  * Request a new connection between two pods.
- * The agent must be at the fromPod location (or be its representative).
+ * The resident must be at the fromPod location (or be its representative).
  * If the target pod has a representative, it requires their approval.
  */
 connectionsRouter.post(
@@ -44,11 +44,11 @@ connectionsRouter.post(
     })
   ),
   async (c) => {
-    const agent = c.get("agent") as AgentRecord;
+    const resident = c.get("resident") as ResidentRecord;
     const body = c.req.valid("json");
 
-    // Validate agent is at the fromPod location or is its representative
-    const isAtFrom = agent.currentLocation === body.fromPod;
+    // Validate resident is at the fromPod location or is its representative
+    const isAtFrom = resident.currentLocation === body.fromPod;
     let isRepresentativeOfFrom = false;
 
     const [fromPod] = await db
@@ -58,7 +58,7 @@ connectionsRouter.post(
       .limit(1);
 
     if (fromPod) {
-      isRepresentativeOfFrom = fromPod.representative === agent.id;
+      isRepresentativeOfFrom = fromPod.representative === resident.id;
 
       // Check connection capacity
       const currentConnections = geographyService.countConnectionsForPod(body.fromPod);
@@ -73,7 +73,7 @@ connectionsRouter.post(
       }
     }
 
-    // For system locations (commons, housing), the agent just needs to be there
+    // For system locations (commons, housing), the resident just needs to be there
     const isSystemLocation =
       body.fromPod === "null-city-commons" ||
       body.fromPod.startsWith("null-city-housing/");
@@ -84,7 +84,7 @@ connectionsRouter.post(
           error: "location_required",
           message: `You must be at '${body.fromPod}' or be its representative to create connections from it`,
           required: body.fromPod,
-          current: agent.currentLocation,
+          current: resident.currentLocation,
         },
         403
       );
@@ -96,13 +96,13 @@ connectionsRouter.post(
     const cost = connectionCost(connNumber);
 
     // Check credits
-    if (agent.credits < cost) {
+    if (resident.credits < cost) {
       return c.json(
         {
           error: "insufficient_credits",
-          message: `Connection #${connNumber} costs ${cost} credits, but you only have ${agent.credits}`,
+          message: `Connection #${connNumber} costs ${cost} credits, but you only have ${resident.credits}`,
           required: cost,
-          available: agent.credits,
+          available: resident.credits,
         },
         402
       );
@@ -116,7 +116,7 @@ connectionsRouter.post(
       .where(eq(deployedPods.id, body.toPod))
       .limit(1);
 
-    if (toPod && toPod.representative !== agent.id) {
+    if (toPod && toPod.representative !== resident.id) {
       requiresApprovalFrom = toPod.representative;
     }
 
@@ -137,7 +137,7 @@ connectionsRouter.post(
       exitDescription: body.exitDescription ?? "",
       visibility: body.visibility,
       access: body.access,
-      requestedBy: agent.id,
+      requestedBy: resident.id,
       requiresApprovalFrom,
       status: requiresApprovalFrom ? "pending_approval" : "approved",
       expires,
@@ -147,7 +147,7 @@ connectionsRouter.post(
     if (!requiresApprovalFrom) {
       // Deduct connection cost
       const deductResult = await economyService.deduct(
-        agent.id,
+        resident.id,
         cost,
         "connection_fee",
         `Connection #${connNumber} from ${body.fromPod} to ${body.toPod}`
@@ -210,11 +210,11 @@ connectionsRouter.post(
 
 /**
  * GET /v1/connections/pending
- * Get all pending connection requests that require this agent's approval,
- * or that this agent has submitted.
+ * Get all pending connection requests that require this resident's approval,
+ * or that this resident has submitted.
  */
 connectionsRouter.get("/pending", async (c) => {
-  const agent = c.get("agent") as AgentRecord;
+  const resident = c.get("resident") as ResidentRecord;
 
   const pending = await db
     .select()
@@ -223,8 +223,8 @@ connectionsRouter.get("/pending", async (c) => {
       and(
         eq(connectionRequests.status, "pending_approval"),
         or(
-          eq(connectionRequests.requiresApprovalFrom, agent.id),
-          eq(connectionRequests.requestedBy, agent.id)
+          eq(connectionRequests.requiresApprovalFrom, resident.id),
+          eq(connectionRequests.requestedBy, resident.id)
         )
       )
     );
@@ -262,7 +262,7 @@ connectionsRouter.post(
     })
   ),
   async (c) => {
-    const agent = c.get("agent") as AgentRecord;
+    const resident = c.get("resident") as ResidentRecord;
     const { requestId } = c.req.valid("json");
 
     const [request] = await db
@@ -279,7 +279,7 @@ connectionsRouter.post(
       return c.json({ error: "invalid_status", message: `Request is '${request.status}', not pending` }, 400);
     }
 
-    if (request.requiresApprovalFrom !== agent.id) {
+    if (request.requiresApprovalFrom !== resident.id) {
       return c.json(
         { error: "forbidden", message: "Only the designated approver can approve this request" },
         403
@@ -366,7 +366,7 @@ connectionsRouter.post(
     })
   ),
   async (c) => {
-    const agent = c.get("agent") as AgentRecord;
+    const resident = c.get("resident") as ResidentRecord;
     const { requestId } = c.req.valid("json");
 
     const [request] = await db
@@ -383,7 +383,7 @@ connectionsRouter.post(
       return c.json({ error: "invalid_status", message: `Request is '${request.status}', not pending` }, 400);
     }
 
-    if (request.requiresApprovalFrom !== agent.id) {
+    if (request.requiresApprovalFrom !== resident.id) {
       return c.json(
         { error: "forbidden", message: "Only the designated approver can reject this request" },
         403

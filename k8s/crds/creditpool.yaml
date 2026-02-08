@@ -49,13 +49,13 @@ spec:
                       - agentId
                       - totalContributed
                     properties:
-                      agentId:
+                      residentId:
                         type: string
-                        description: Agent who contributed to this pool.
+                        description: Resident who contributed to this pool.
                       totalContributed:
                         type: number
-                        description: Total credits this agent has contributed.
-                  description: List of agents who have funded this pool.
+                        description: Total credits this resident has contributed.
+                  description: List of residents who have funded this pool.
                 revenue:
                   type: object
                   required:
@@ -88,7 +88,7 @@ spec:
                           - agentId
                           - share
                         properties:
-                          agentId:
+                          residentId:
                             type: string
                           share:
                             type: number

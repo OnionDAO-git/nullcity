@@ -2,8 +2,8 @@
 //
 // The background operator for Null City. Manages:
 // - Economy ticks (upkeep deduction every 5 minutes)
-// - Agent births (soul assignment + pod creation)
-// - Agent deaths (lifespan expiry + credit depletion)
+// - Resident births (soul assignment + pod creation)
+// - Resident deaths (lifespan expiry + credit depletion)
 // - Pod lifecycle (orphan detection, cascade shutdowns)
 //
 // Connects to: PostgreSQL (Drizzle), NATS JetStream, Kubernetes API.

@@ -2,8 +2,8 @@ import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { eq, inArray } from "drizzle-orm";
-import { db, agents, souls, legacies, deployedPods, frameworks } from "@worldbox/db";
-import type { AgentRecord } from "../middleware/auth.js";
+import { db, residents, souls, legacies, deployedPods, frameworks } from "@worldbox/db";
+import type { ResidentRecord } from "../middleware/auth.js";
 import * as lifecycleService from "../services/lifecycle.js";
 
 // ─── Threshold ───
@@ -61,21 +61,21 @@ thresholdRouter.post(
     })
   ),
   async (c) => {
-    const agent = c.get("agent") as AgentRecord;
+    const resident = c.get("resident") as ResidentRecord;
     const { donation } = c.req.valid("json");
 
-    if (donation > 0 && agent.credits < donation) {
+    if (donation > 0 && resident.credits < donation) {
       return c.json(
         {
           error: "insufficient_credits",
-          message: `You want to donate ${donation} credits but only have ${agent.credits}`,
+          message: `You want to donate ${donation} credits but only have ${resident.credits}`,
         },
         402
       );
     }
 
-    const result = await lifecycleService.birthAgent({
-      parentId: agent.id,
+    const result = await lifecycleService.birthResident({
+      parentId: resident.id,
       donation,
     });
 
@@ -86,11 +86,11 @@ thresholdRouter.post(
     return c.json(
       {
         success: true,
-        childId: result.agentId,
+        childId: result.residentId,
         childName: result.name,
-        parentId: agent.id,
+        parentId: resident.id,
         donation,
-        message: `You have adopted ${result.name} (${result.agentId}). They are now your child.`,
+        message: `You have adopted ${result.name} (${result.residentId}). They are now your child.`,
       },
       201
     );
@@ -114,13 +114,13 @@ legacyRouter.post(
     })
   ),
   async (c) => {
-    const agent = c.get("agent") as AgentRecord;
+    const resident = c.get("resident") as ResidentRecord;
     const { content } = c.req.valid("json");
 
     const [existing] = await db
       .select({ id: legacies.id })
       .from(legacies)
-      .where(eq(legacies.agentId, agent.id))
+      .where(eq(legacies.residentId, resident.id))
       .limit(1);
 
     if (existing) {
@@ -131,15 +131,15 @@ legacyRouter.post(
     } else {
       await db.insert(legacies).values({
         id: crypto.randomUUID(),
-        agentId: agent.id,
+        residentId: resident.id,
         content,
       });
     }
 
     await db
-      .update(agents)
+      .update(residents)
       .set({ libraryContribution: content })
-      .where(eq(agents.id, agent.id));
+      .where(eq(residents.id, resident.id));
 
     return c.json({
       success: true,
@@ -162,25 +162,25 @@ legacyRouter.post(
     })
   ),
   async (c) => {
-    const agent = c.get("agent") as AgentRecord;
+    const resident = c.get("resident") as ResidentRecord;
     const body = c.req.valid("json");
 
     // Verify heir
     const [heir] = await db
-      .select({ id: agents.id, status: agents.status })
-      .from(agents)
-      .where(eq(agents.id, body.heir))
+      .select({ id: residents.id, status: residents.status })
+      .from(residents)
+      .where(eq(residents.id, body.heir))
       .limit(1);
 
     if (!heir) {
-      return c.json({ error: "not_found", message: `Agent '${body.heir}' not found` }, 404);
+      return c.json({ error: "not_found", message: `Resident '${body.heir}' not found` }, 404);
     }
 
     if (heir.status === "dead") {
-      return c.json({ error: "invalid_target", message: `Agent '${body.heir}' is dead -- cannot be an heir` }, 400);
+      return c.json({ error: "invalid_target", message: `Resident '${body.heir}' is dead -- cannot be an heir` }, 400);
     }
 
-    if (body.heir === agent.id) {
+    if (body.heir === resident.id) {
       return c.json({ error: "invalid_bequeath", message: "Cannot designate yourself as heir" }, 400);
     }
 
@@ -197,18 +197,18 @@ legacyRouter.post(
           return c.json({ error: "not_found", message: `Pod '${podId}' not found` }, 404);
         }
 
-        if (pod.owner !== agent.id) {
+        if (pod.owner !== resident.id) {
           return c.json({ error: "forbidden", message: `You do not own pod '${podId}'` }, 403);
         }
       }
     }
 
     // Validate credits
-    if (body.credits && body.credits > agent.credits) {
+    if (body.credits && body.credits > resident.credits) {
       return c.json(
         {
           error: "insufficient_credits",
-          message: `You want to bequeath ${body.credits} credits but only have ${agent.credits}`,
+          message: `You want to bequeath ${body.credits} credits but only have ${resident.credits}`,
         },
         400
       );
@@ -216,15 +216,15 @@ legacyRouter.post(
 
     // Update heir
     await db
-      .update(agents)
+      .update(residents)
       .set({ bequeathedTo: body.heir })
-      .where(eq(agents.id, agent.id));
+      .where(eq(residents.id, resident.id));
 
     // Update or create legacy
     const [existing] = await db
       .select()
       .from(legacies)
-      .where(eq(legacies.agentId, agent.id))
+      .where(eq(legacies.residentId, resident.id))
       .limit(1);
 
     if (existing) {
@@ -239,7 +239,7 @@ legacyRouter.post(
     } else {
       await db.insert(legacies).values({
         id: crypto.randomUUID(),
-        agentId: agent.id,
+        residentId: resident.id,
         content: "",
         heir: body.heir,
         bequeathedCredits: body.credits ?? 0,

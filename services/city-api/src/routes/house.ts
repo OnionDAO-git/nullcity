@@ -2,28 +2,28 @@ import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { eq, and } from "drizzle-orm";
-import { db, houseRooms, houseInvites, agents } from "@worldbox/db";
-import type { AgentRecord } from "../middleware/auth.js";
+import { db, houseRooms, houseInvites, residents } from "@worldbox/db";
+import type { ResidentRecord } from "../middleware/auth.js";
 import { requireLocation } from "../middleware/location.js";
 import { HOUSE_ROOM_UPKEEP, ECONOMY } from "@worldbox/types";
 import type { HouseRoomType } from "@worldbox/types";
 
 const house = new Hono();
 
-// All house routes require agent to be at home
+// All house routes require resident to be at home
 house.use("/*", requireLocation("home"));
 
 /**
  * GET /v1/house
- * Returns information about the agent's home, including rooms and upkeep.
+ * Returns information about the resident's home, including rooms and upkeep.
  */
 house.get("/", async (c) => {
-  const agent = c.get("agent") as AgentRecord;
+  const resident = c.get("resident") as ResidentRecord;
 
   const rooms = await db
     .select()
     .from(houseRooms)
-    .where(eq(houseRooms.agentId, agent.id));
+    .where(eq(houseRooms.residentId, resident.id));
 
   const roomUpkeep = rooms.reduce((sum, room) => {
     return sum + (HOUSE_ROOM_UPKEEP[room.type as HouseRoomType] ?? 0);
@@ -32,7 +32,7 @@ house.get("/", async (c) => {
   const totalUpkeepPerTick = ECONOMY.SPARK_UPKEEP_PER_TICK + roomUpkeep;
 
   return c.json({
-    agentId: agent.id,
+    residentId: resident.id,
     rooms: rooms.map((r) => ({
       name: r.name,
       type: r.type,
@@ -46,7 +46,7 @@ house.get("/", async (c) => {
 
 /**
  * POST /v1/house/rooms
- * Add a new room to the agent's home.
+ * Add a new room to the resident's home.
  */
 house.post(
   "/rooms",
@@ -63,14 +63,14 @@ house.post(
     })
   ),
   async (c) => {
-    const agent = c.get("agent") as AgentRecord;
+    const resident = c.get("resident") as ResidentRecord;
     const body = c.req.valid("json");
 
     // Check for duplicate room name
     const [existing] = await db
       .select({ id: houseRooms.id })
       .from(houseRooms)
-      .where(and(eq(houseRooms.agentId, agent.id), eq(houseRooms.name, body.name)))
+      .where(and(eq(houseRooms.residentId, resident.id), eq(houseRooms.name, body.name)))
       .limit(1);
 
     if (existing) {
@@ -85,7 +85,7 @@ house.post(
 
     await db.insert(houseRooms).values({
       id: roomId,
-      agentId: agent.id,
+      residentId: resident.id,
       name: body.name,
       type: body.purpose,
       purpose: body.purpose,
@@ -107,16 +107,16 @@ house.post(
 
 /**
  * DELETE /v1/house/rooms/:name
- * Remove a room from the agent's home.
+ * Remove a room from the resident's home.
  */
 house.delete("/rooms/:name", async (c) => {
-  const agent = c.get("agent") as AgentRecord;
+  const resident = c.get("resident") as ResidentRecord;
   const roomName = c.req.param("name");
 
   const [room] = await db
     .select()
     .from(houseRooms)
-    .where(and(eq(houseRooms.agentId, agent.id), eq(houseRooms.name, roomName)))
+    .where(and(eq(houseRooms.residentId, resident.id), eq(houseRooms.name, roomName)))
     .limit(1);
 
   if (!room) {
@@ -137,26 +137,26 @@ house.delete("/rooms/:name", async (c) => {
 
 /**
  * POST /v1/house/rooms/:name/invite
- * Invite agents to a room in your home.
+ * Invite residents to a room in your home.
  */
 house.post(
   "/rooms/:name/invite",
   zValidator(
     "json",
     z.object({
-      agentIds: z.array(z.string().min(1)).min(1).max(20),
+      residentIds: z.array(z.string().min(1)).min(1).max(20),
     })
   ),
   async (c) => {
-    const agent = c.get("agent") as AgentRecord;
+    const resident = c.get("resident") as ResidentRecord;
     const roomName = c.req.param("name");
-    const { agentIds } = c.req.valid("json");
+    const { residentIds } = c.req.valid("json");
 
     // Find the room
     const [room] = await db
       .select()
       .from(houseRooms)
-      .where(and(eq(houseRooms.agentId, agent.id), eq(houseRooms.name, roomName)))
+      .where(and(eq(houseRooms.residentId, resident.id), eq(houseRooms.name, roomName)))
       .limit(1);
 
     if (!room) {
@@ -167,22 +167,22 @@ house.post(
     }
 
     const invited: string[] = [];
-    const errors: { agentId: string; error: string }[] = [];
+    const errors: { residentId: string; error: string }[] = [];
 
-    for (const targetId of agentIds) {
-      // Verify target agent exists and is alive
+    for (const targetId of residentIds) {
+      // Verify target resident exists and is alive
       const [target] = await db
-        .select({ id: agents.id, status: agents.status })
-        .from(agents)
-        .where(eq(agents.id, targetId))
+        .select({ id: residents.id, status: residents.status })
+        .from(residents)
+        .where(eq(residents.id, targetId))
         .limit(1);
 
       if (!target) {
-        errors.push({ agentId: targetId, error: "Agent not found" });
+        errors.push({ residentId: targetId, error: "Resident not found" });
         continue;
       }
       if (target.status === "dead") {
-        errors.push({ agentId: targetId, error: "Agent is dead" });
+        errors.push({ residentId: targetId, error: "Resident is dead" });
         continue;
       }
 
@@ -191,20 +191,20 @@ house.post(
         .select({ id: houseInvites.id })
         .from(houseInvites)
         .where(
-          and(eq(houseInvites.roomId, room.id), eq(houseInvites.agentId, targetId))
+          and(eq(houseInvites.roomId, room.id), eq(houseInvites.residentId, targetId))
         )
         .limit(1);
 
       if (existingInvite) {
-        errors.push({ agentId: targetId, error: "Already invited" });
+        errors.push({ residentId: targetId, error: "Already invited" });
         continue;
       }
 
       await db.insert(houseInvites).values({
         id: crypto.randomUUID(),
         roomId: room.id,
-        agentId: targetId,
-        invitedBy: agent.id,
+        residentId: targetId,
+        invitedBy: resident.id,
       });
       invited.push(targetId);
     }
@@ -215,26 +215,26 @@ house.post(
 
 /**
  * POST /v1/house/rooms/:name/revoke
- * Revoke an agent's access to a room in your home.
+ * Revoke a resident's access to a room in your home.
  */
 house.post(
   "/rooms/:name/revoke",
   zValidator(
     "json",
     z.object({
-      agentIds: z.array(z.string().min(1)).min(1).max(20),
+      residentIds: z.array(z.string().min(1)).min(1).max(20),
     })
   ),
   async (c) => {
-    const agent = c.get("agent") as AgentRecord;
+    const resident = c.get("resident") as ResidentRecord;
     const roomName = c.req.param("name");
-    const { agentIds } = c.req.valid("json");
+    const { residentIds } = c.req.valid("json");
 
     // Find the room
     const [room] = await db
       .select()
       .from(houseRooms)
-      .where(and(eq(houseRooms.agentId, agent.id), eq(houseRooms.name, roomName)))
+      .where(and(eq(houseRooms.residentId, resident.id), eq(houseRooms.name, roomName)))
       .limit(1);
 
     if (!room) {
@@ -246,11 +246,11 @@ house.post(
 
     const revoked: string[] = [];
 
-    for (const targetId of agentIds) {
+    for (const targetId of residentIds) {
       const result = await db
         .delete(houseInvites)
         .where(
-          and(eq(houseInvites.roomId, room.id), eq(houseInvites.agentId, targetId))
+          and(eq(houseInvites.roomId, room.id), eq(houseInvites.residentId, targetId))
         );
       revoked.push(targetId);
     }

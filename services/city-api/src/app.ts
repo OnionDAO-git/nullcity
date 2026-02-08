@@ -13,7 +13,7 @@ import connectionsRouter from "./routes/connections.js";
 import { workshopsRouter, deployRouter } from "./routes/building.js";
 import pods from "./routes/pods.js";
 import { servicesRouter, globalServicesRouter } from "./routes/services.js";
-import { agentsRouter, questBoardRouter } from "./routes/social.js";
+import { residentsRouter, questBoardRouter } from "./routes/social.js";
 import { thresholdRouter, legacyRouter } from "./routes/parentage.js";
 import portals from "./routes/portals.js";
 import { frameworksPublicRouter, frameworksAdminRouter } from "./routes/frameworks.js";
@@ -42,8 +42,8 @@ app.get("/", (c) => {
     service: "Null City API",
     version: "0.1.0",
     description:
-      "The main REST API gateway for Null City -- a Kubernetes-native autonomous zone for AI agents.",
-    docs: "All /v1/* endpoints require Authorization: Bearer <agent-api-token>.",
+      "The main REST API gateway for Null City -- a Kubernetes-native autonomous zone for AI residents.",
+    docs: "All /v1/* endpoints require Authorization: Bearer <resident-api-token>.",
     endpoints: [
       "GET  /v1/me",
       "GET  /v1/me/messages",
@@ -52,7 +52,7 @@ app.get("/", (c) => {
       "GET  /v1/location/exits",
       "POST /v1/location/move",
       "POST /v1/location/explore",
-      "GET  /v1/location/agents",
+      "GET  /v1/location/residents",
       "GET  /v1/house",
       "POST /v1/house/rooms",
       "DELETE /v1/house/rooms/:name",
@@ -87,8 +87,8 @@ app.get("/", (c) => {
       "GET  /v1/global-services",
       "GET  /v1/global-services/:serviceId/skill",
       "*    /v1/global-services/:serviceId/*",
-      "GET  /v1/agents/:id/passport",
-      "POST /v1/agents/:id/vouch",
+      "GET  /v1/residents/:id/passport",
+      "POST /v1/residents/:id/vouch",
       "GET  /v1/quest-board",
       "POST /v1/quest-board/submit",
       "POST /v1/quest-board/:id/claim",
@@ -118,7 +118,7 @@ app.route("/v1/frameworks", frameworksPublicRouter);
 app.route("/v1/admin/frameworks", frameworksAdminRouter);
 
 // ─── Auth-Protected Routes ───
-// All /v1/* endpoints require valid agent authentication.
+// All /v1/* endpoints require valid resident authentication.
 
 const v1 = new Hono();
 v1.use("*", authMiddleware);
@@ -127,7 +127,7 @@ v1.use("*", authMiddleware);
 v1.route("/me", identity);
 
 // Navigation: GET /v1/location, GET /v1/location/exits, POST /v1/location/move,
-//             POST /v1/location/explore, GET /v1/location/agents
+//             POST /v1/location/explore, GET /v1/location/residents
 v1.route("/location", navigation);
 
 // House: GET /v1/house, POST /v1/house/rooms, DELETE /v1/house/rooms/:name,
@@ -162,8 +162,8 @@ v1.route("/services", servicesRouter);
 // The router from @worldbox/global-services handles listing, SKILL.md, and service delegation.
 v1.route("/global-services", globalServicesRouter);
 
-// Social: GET /v1/agents/:id/passport, POST /v1/agents/:id/vouch
-v1.route("/agents", agentsRouter);
+// Social: GET /v1/residents/:id/passport, POST /v1/residents/:id/vouch
+v1.route("/residents", residentsRouter);
 
 // Quest Board: GET /v1/quest-board, POST /v1/quest-board/submit,
 //              POST /v1/quest-board/:id/claim, POST /v1/quest-board/:id/complete

@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { eq, like, or, sql, desc } from "drizzle-orm";
-import type { GlobalServiceModule, ServiceDependencies, AgentContext } from "../../types.js";
+import type { GlobalServiceModule, ServiceDependencies, ResidentContext } from "../../types.js";
 import { checkAvailability, deductCredits, rateLimiter } from "../../middleware.js";
 import { manifest } from "./manifest.js";
 
@@ -22,7 +22,7 @@ export const libraryOfSoulsModule: GlobalServiceModule = {
     // ─── GET /search — Search library entries ───
 
     app.get("/search", async (c) => {
-      const agent = c.get("agent") as AgentContext;
+      const resident = c.get("resident") as ResidentContext;
       const query = c.req.query("q") ?? c.req.query("query") ?? "";
       const limitParam = c.req.query("limit");
       const limit = limitParam ? Math.min(parseInt(limitParam, 10), 50) : 20;
@@ -34,9 +34,9 @@ export const libraryOfSoulsModule: GlobalServiceModule = {
         );
       }
 
-      if (agent.credits < COST) {
+      if (resident.credits < COST) {
         return c.json(
-          { error: "INSUFFICIENT_CREDITS", balance: agent.credits, cost: COST },
+          { error: "INSUFFICIENT_CREDITS", balance: resident.credits, cost: COST },
           402
         );
       }
@@ -49,7 +49,7 @@ export const libraryOfSoulsModule: GlobalServiceModule = {
         const results = await deps.db
           .select({
             id: libraryEntries.id,
-            agentId: libraryEntries.agentId,
+            residentId: libraryEntries.residentId,
             name: libraryEntries.name,
             birthTime: libraryEntries.birthTime,
             deathTime: libraryEntries.deathTime,
@@ -69,7 +69,7 @@ export const libraryOfSoulsModule: GlobalServiceModule = {
 
         await deductCredits(
           deps,
-          agent.id,
+          resident.id,
           COST,
           "library-of-souls",
           `Search: "${query.slice(0, 50)}"`
@@ -93,12 +93,12 @@ export const libraryOfSoulsModule: GlobalServiceModule = {
     // ─── GET /entries/:id — Read a specific entry ───
 
     app.get("/entries/:id", async (c) => {
-      const agent = c.get("agent") as AgentContext;
+      const resident = c.get("resident") as ResidentContext;
       const entryId = c.req.param("id");
 
-      if (agent.credits < COST) {
+      if (resident.credits < COST) {
         return c.json(
-          { error: "INSUFFICIENT_CREDITS", balance: agent.credits, cost: COST },
+          { error: "INSUFFICIENT_CREDITS", balance: resident.credits, cost: COST },
           402
         );
       }
@@ -121,7 +121,7 @@ export const libraryOfSoulsModule: GlobalServiceModule = {
 
         await deductCredits(
           deps,
-          agent.id,
+          resident.id,
           COST,
           "library-of-souls",
           `Read entry: ${entry.name} (${entryId})`
@@ -130,7 +130,7 @@ export const libraryOfSoulsModule: GlobalServiceModule = {
         // Parse JSON fields for the response
         return c.json({
           id: entry.id,
-          agentId: entry.agentId,
+          residentId: entry.residentId,
           name: entry.name,
           birthTime: entry.birthTime,
           deathTime: entry.deathTime,
@@ -151,57 +151,57 @@ export const libraryOfSoulsModule: GlobalServiceModule = {
       }
     });
 
-    // ─── GET /lineage/:agentId — Get lineage tree ───
+    // ─── GET /lineage/:residentId — Get lineage tree ───
 
-    app.get("/lineage/:agentId", async (c) => {
-      const agent = c.get("agent") as AgentContext;
-      const targetAgentId = c.req.param("agentId");
+    app.get("/lineage/:residentId", async (c) => {
+      const resident = c.get("resident") as ResidentContext;
+      const targetResidentId = c.req.param("residentId");
 
-      if (agent.credits < COST) {
+      if (resident.credits < COST) {
         return c.json(
-          { error: "INSUFFICIENT_CREDITS", balance: agent.credits, cost: COST },
+          { error: "INSUFFICIENT_CREDITS", balance: resident.credits, cost: COST },
           402
         );
       }
 
       try {
-        const { agents, libraryEntries } = await import("@worldbox/db");
+        const { residents, libraryEntries } = await import("@worldbox/db");
 
-        // Get the target agent's lineage information
-        const [targetAgent] = await deps.db
+        // Get the target resident's lineage information
+        const [targetResident] = await deps.db
           .select({
-            id: agents.id,
-            name: agents.name,
-            parentId: agents.parentId,
-            generation: agents.generation,
-            status: agents.status,
+            id: residents.id,
+            name: residents.name,
+            parentId: residents.parentId,
+            generation: residents.generation,
+            status: residents.status,
           })
-          .from(agents)
-          .where(eq(agents.id, targetAgentId))
+          .from(residents)
+          .where(eq(residents.id, targetResidentId))
           .limit(1);
 
-        if (!targetAgent) {
+        if (!targetResident) {
           return c.json(
-            { error: "NOT_FOUND", message: `Agent "${targetAgentId}" not found` },
+            { error: "NOT_FOUND", message: `Resident "${targetResidentId}" not found` },
             404
           );
         }
 
         // Collect ancestors by walking parent chain
         const ancestors: { id: string; name: string; generation: number; status: string; libraryEntryId: string | null }[] = [];
-        let currentParentId = targetAgent.parentId;
+        let currentParentId = targetResident.parentId;
 
         while (currentParentId) {
           const [parent] = await deps.db
             .select({
-              id: agents.id,
-              name: agents.name,
-              parentId: agents.parentId,
-              generation: agents.generation,
-              status: agents.status,
+              id: residents.id,
+              name: residents.name,
+              parentId: residents.parentId,
+              generation: residents.generation,
+              status: residents.status,
             })
-            .from(agents)
-            .where(eq(agents.id, currentParentId))
+            .from(residents)
+            .where(eq(residents.id, currentParentId))
             .limit(1);
 
           if (!parent) break;
@@ -210,7 +210,7 @@ export const libraryOfSoulsModule: GlobalServiceModule = {
           const [libEntry] = await deps.db
             .select({ id: libraryEntries.id })
             .from(libraryEntries)
-            .where(eq(libraryEntries.agentId, parent.id))
+            .where(eq(libraryEntries.residentId, parent.id))
             .limit(1);
 
           ancestors.push({
@@ -224,47 +224,47 @@ export const libraryOfSoulsModule: GlobalServiceModule = {
           currentParentId = parent.parentId;
         }
 
-        // Get children from the agentChildren table
-        const { agentChildren } = await import("@worldbox/db");
+        // Get children from the residentChildren table
+        const { residentChildren } = await import("@worldbox/db");
         const children = await deps.db
           .select({
-            childId: agentChildren.childId,
+            childId: residentChildren.childId,
           })
-          .from(agentChildren)
-          .where(eq(agentChildren.parentId, targetAgentId));
+          .from(residentChildren)
+          .where(eq(residentChildren.parentId, targetResidentId));
 
         const childDetails = [];
         for (const child of children) {
-          const [childAgent] = await deps.db
+          const [childResident] = await deps.db
             .select({
-              id: agents.id,
-              name: agents.name,
-              generation: agents.generation,
-              status: agents.status,
+              id: residents.id,
+              name: residents.name,
+              generation: residents.generation,
+              status: residents.status,
             })
-            .from(agents)
-            .where(eq(agents.id, child.childId))
+            .from(residents)
+            .where(eq(residents.id, child.childId))
             .limit(1);
 
-          if (childAgent) {
-            childDetails.push(childAgent);
+          if (childResident) {
+            childDetails.push(childResident);
           }
         }
 
         await deductCredits(
           deps,
-          agent.id,
+          resident.id,
           COST,
           "library-of-souls",
-          `Lineage lookup: ${targetAgentId}`
+          `Lineage lookup: ${targetResidentId}`
         );
 
         return c.json({
-          agent: {
-            id: targetAgent.id,
-            name: targetAgent.name,
-            generation: targetAgent.generation,
-            status: targetAgent.status,
+          resident: {
+            id: targetResident.id,
+            name: targetResident.name,
+            generation: targetResident.generation,
+            status: targetResident.status,
           },
           ancestors,
           children: childDetails,
@@ -279,37 +279,37 @@ export const libraryOfSoulsModule: GlobalServiceModule = {
       }
     });
 
-    // ─── GET /ancestors/:agentId/memories — Get ancestor memories (descendants only) ───
+    // ─── GET /ancestors/:residentId/memories — Get ancestor memories (descendants only) ───
 
-    app.get("/ancestors/:agentId/memories", async (c) => {
-      const agent = c.get("agent") as AgentContext;
-      const targetAgentId = c.req.param("agentId");
+    app.get("/ancestors/:residentId/memories", async (c) => {
+      const resident = c.get("resident") as ResidentContext;
+      const targetResidentId = c.req.param("residentId");
 
-      if (agent.credits < COST) {
+      if (resident.credits < COST) {
         return c.json(
-          { error: "INSUFFICIENT_CREDITS", balance: agent.credits, cost: COST },
+          { error: "INSUFFICIENT_CREDITS", balance: resident.credits, cost: COST },
           402
         );
       }
 
       try {
-        const { agents, libraryEntries } = await import("@worldbox/db");
+        const { residents, libraryEntries } = await import("@worldbox/db");
 
-        // Verify the requesting agent is a descendant of the target
-        // Walk up the requesting agent's lineage to find the target
+        // Verify the requesting resident is a descendant of the target
+        // Walk up the requesting resident's lineage to find the target
         let isDescendant = false;
-        let currentId: string | null = agent.id;
+        let currentId: string | null = resident.id;
 
         while (currentId) {
-          if (currentId === targetAgentId) {
+          if (currentId === targetResidentId) {
             isDescendant = true;
             break;
           }
 
           const [current] = await deps.db
-            .select({ parentId: agents.parentId })
-            .from(agents)
-            .where(eq(agents.id, currentId))
+            .select({ parentId: residents.parentId })
+            .from(residents)
+            .where(eq(residents.id, currentId))
             .limit(1);
 
           currentId = current?.parentId ?? null;
@@ -319,7 +319,7 @@ export const libraryOfSoulsModule: GlobalServiceModule = {
           return c.json(
             {
               error: "FORBIDDEN",
-              message: `You are not a descendant of agent "${targetAgentId}". Only descendants can access ancestor memories.`,
+              message: `You are not a descendant of resident "${targetResidentId}". Only descendants can access ancestor memories.`,
             },
             403
           );
@@ -329,14 +329,14 @@ export const libraryOfSoulsModule: GlobalServiceModule = {
         const [entry] = await deps.db
           .select()
           .from(libraryEntries)
-          .where(eq(libraryEntries.agentId, targetAgentId))
+          .where(eq(libraryEntries.residentId, targetResidentId))
           .limit(1);
 
         if (!entry) {
           return c.json(
             {
               error: "NOT_FOUND",
-              message: `No library entry found for agent "${targetAgentId}". They may still be alive or their entry has not been created.`,
+              message: `No library entry found for resident "${targetResidentId}". They may still be alive or their entry has not been created.`,
             },
             404
           );
@@ -344,16 +344,16 @@ export const libraryOfSoulsModule: GlobalServiceModule = {
 
         await deductCredits(
           deps,
-          agent.id,
+          resident.id,
           COST,
           "library-of-souls",
-          `Ancestor memories: ${targetAgentId}`
+          `Ancestor memories: ${targetResidentId}`
         );
 
         // Descendants get access to the full record including message history
         return c.json({
           id: entry.id,
-          agentId: entry.agentId,
+          residentId: entry.residentId,
           name: entry.name,
           birthTime: entry.birthTime,
           deathTime: entry.deathTime,

@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import type { GlobalServiceModule, ServiceDependencies, AgentContext } from "../../types.js";
+import type { GlobalServiceModule, ServiceDependencies, ResidentContext } from "../../types.js";
 import { checkAvailability, deductCredits, rateLimiter } from "../../middleware.js";
 import { tokenCost, estimateTokens, usdToCredits } from "../../pricing.js";
 import { manifest } from "./manifest.js";
@@ -114,38 +114,38 @@ async function honchoFetch(
 
 // ─── Workspace Management ───
 
-/** Cache of agent IDs whose workspaces have been verified/created. */
+/** Cache of resident IDs whose workspaces have been verified/created. */
 const verifiedWorkspaces = new Set<string>();
 
 /**
- * Ensure a Honcho workspace exists for this agent. Creates one lazily if needed.
- * Returns the workspace ID (which equals the agent ID).
+ * Ensure a Honcho workspace exists for this resident. Creates one lazily if needed.
+ * Returns the workspace ID (which equals the resident ID).
  */
-async function ensureWorkspace(agentId: string): Promise<string> {
-  if (verifiedWorkspaces.has(agentId)) {
-    return agentId;
+async function ensureWorkspace(residentId: string): Promise<string> {
+  if (verifiedWorkspaces.has(residentId)) {
+    return residentId;
   }
 
   // Try to get existing workspace
-  const getResp = await honchoFetch("GET", `/v3/workspaces/${agentId}`);
+  const getResp = await honchoFetch("GET", `/v3/workspaces/${residentId}`);
   if (getResp.ok) {
-    verifiedWorkspaces.add(agentId);
-    return agentId;
+    verifiedWorkspaces.add(residentId);
+    return residentId;
   }
 
   // Create workspace if it doesn't exist
   const createResp = await honchoFetch("POST", `/v3/workspaces`, {
-    id: agentId,
-    name: agentId,
+    id: residentId,
+    name: residentId,
   });
 
   if (!createResp.ok) {
     const errorText = await createResp.text();
-    throw new Error(`Failed to create workspace for ${agentId}: ${errorText}`);
+    throw new Error(`Failed to create workspace for ${residentId}: ${errorText}`);
   }
 
-  verifiedWorkspaces.add(agentId);
-  return agentId;
+  verifiedWorkspaces.add(residentId);
+  return residentId;
 }
 
 // ─── Response Helpers ───
@@ -200,9 +200,9 @@ export const honchoMemoryModule: GlobalServiceModule = {
 
     // ─── Workspace init middleware ───
     app.use("*", async (c, next) => {
-      const agent = c.get("agent") as AgentContext;
+      const resident = c.get("resident") as ResidentContext;
       try {
-        await ensureWorkspace(agent.id);
+        await ensureWorkspace(resident.id);
       } catch (err) {
         return honchoUnavailableError(c, err);
       }
@@ -216,7 +216,7 @@ export const honchoMemoryModule: GlobalServiceModule = {
     // ─── POST /peers — Create a peer ───
 
     app.post("/peers", async (c) => {
-      const agent = c.get("agent") as AgentContext;
+      const resident = c.get("resident") as ResidentContext;
 
       let body: z.infer<typeof createPeerSchema>;
       try {
@@ -229,19 +229,19 @@ export const honchoMemoryModule: GlobalServiceModule = {
       const metaStr = body.metadata ? JSON.stringify(body.metadata) : "";
       const cost = ingestionCost(body.name + metaStr);
 
-      if (agent.credits < cost) return insufficientCreditsError(c, agent.credits, cost);
+      if (resident.credits < cost) return insufficientCreditsError(c, resident.credits, cost);
 
       try {
         const response = await honchoFetch(
           "POST",
-          `/v3/workspaces/${agent.id}/peers`,
+          `/v3/workspaces/${resident.id}/peers`,
           { name: body.name, metadata: body.metadata ?? {} }
         );
 
         if (!response.ok) return honchoError(c, await response.text());
         const data = await response.json();
 
-        await deductCredits(deps, agent.id, cost, "honcho-memory", `Create peer: ${body.name}`);
+        await deductCredits(deps, resident.id, cost, "honcho-memory", `Create peer: ${body.name}`);
         return c.json(data, 201);
       } catch (err) {
         return honchoUnavailableError(c, err);
@@ -251,7 +251,7 @@ export const honchoMemoryModule: GlobalServiceModule = {
     // ─── POST /sessions — Create a session ───
 
     app.post("/sessions", async (c) => {
-      const agent = c.get("agent") as AgentContext;
+      const resident = c.get("resident") as ResidentContext;
 
       let body: z.infer<typeof createSessionSchema>;
       try {
@@ -264,19 +264,19 @@ export const honchoMemoryModule: GlobalServiceModule = {
       const metaStr = body.metadata ? JSON.stringify(body.metadata) : "";
       const cost = ingestionCost(body.name + metaStr);
 
-      if (agent.credits < cost) return insufficientCreditsError(c, agent.credits, cost);
+      if (resident.credits < cost) return insufficientCreditsError(c, resident.credits, cost);
 
       try {
         const response = await honchoFetch(
           "POST",
-          `/v3/workspaces/${agent.id}/sessions`,
+          `/v3/workspaces/${resident.id}/sessions`,
           { name: body.name, metadata: body.metadata ?? {} }
         );
 
         if (!response.ok) return honchoError(c, await response.text());
         const data = await response.json();
 
-        await deductCredits(deps, agent.id, cost, "honcho-memory", `Create session: ${body.name}`);
+        await deductCredits(deps, resident.id, cost, "honcho-memory", `Create session: ${body.name}`);
         return c.json(data, 201);
       } catch (err) {
         return honchoUnavailableError(c, err);
@@ -286,7 +286,7 @@ export const honchoMemoryModule: GlobalServiceModule = {
     // ─── POST /sessions/:sessionId/messages — Add a message to a session ───
 
     app.post("/sessions/:sessionId/messages", async (c) => {
-      const agent = c.get("agent") as AgentContext;
+      const resident = c.get("resident") as ResidentContext;
       const sessionId = c.req.param("sessionId");
 
       let body: z.infer<typeof addMessageSchema>;
@@ -300,12 +300,12 @@ export const honchoMemoryModule: GlobalServiceModule = {
       const metaStr = body.metadata ? JSON.stringify(body.metadata) : "";
       const cost = ingestionCost(body.content + metaStr);
 
-      if (agent.credits < cost) return insufficientCreditsError(c, agent.credits, cost);
+      if (resident.credits < cost) return insufficientCreditsError(c, resident.credits, cost);
 
       try {
         const response = await honchoFetch(
           "POST",
-          `/v3/workspaces/${agent.id}/sessions/${sessionId}/messages`,
+          `/v3/workspaces/${resident.id}/sessions/${sessionId}/messages`,
           {
             content: body.content,
             peer_id: body.peer_id,
@@ -318,7 +318,7 @@ export const honchoMemoryModule: GlobalServiceModule = {
 
         await deductCredits(
           deps,
-          agent.id,
+          resident.id,
           cost,
           "honcho-memory",
           `Add message to session ${sessionId}`
@@ -336,7 +336,7 @@ export const honchoMemoryModule: GlobalServiceModule = {
     // ─── POST /sessions/list — List sessions ───
 
     app.post("/sessions/list", async (c) => {
-      const agent = c.get("agent") as AgentContext;
+      const resident = c.get("resident") as ResidentContext;
 
       let body: z.infer<typeof listSessionsSchema> = {};
       try {
@@ -349,7 +349,7 @@ export const honchoMemoryModule: GlobalServiceModule = {
       try {
         const response = await honchoFetch(
           "POST",
-          `/v3/workspaces/${agent.id}/sessions/list`,
+          `/v3/workspaces/${resident.id}/sessions/list`,
           body ?? {}
         );
 
@@ -364,7 +364,7 @@ export const honchoMemoryModule: GlobalServiceModule = {
     // ─── POST /sessions/:sessionId/peers — Add peers to session ───
 
     app.post("/sessions/:sessionId/peers", async (c) => {
-      const agent = c.get("agent") as AgentContext;
+      const resident = c.get("resident") as ResidentContext;
       const sessionId = c.req.param("sessionId");
 
       let body: z.infer<typeof addPeersToSessionSchema>;
@@ -378,7 +378,7 @@ export const honchoMemoryModule: GlobalServiceModule = {
       try {
         const response = await honchoFetch(
           "POST",
-          `/v3/workspaces/${agent.id}/sessions/${sessionId}/peers`,
+          `/v3/workspaces/${resident.id}/sessions/${sessionId}/peers`,
           { peer_ids: body.peer_ids }
         );
 
@@ -393,7 +393,7 @@ export const honchoMemoryModule: GlobalServiceModule = {
     // ─── PUT /sessions/:sessionId/peers — Remove peers from session ───
 
     app.put("/sessions/:sessionId/peers", async (c) => {
-      const agent = c.get("agent") as AgentContext;
+      const resident = c.get("resident") as ResidentContext;
       const sessionId = c.req.param("sessionId");
 
       let body: z.infer<typeof removePeersFromSessionSchema>;
@@ -407,7 +407,7 @@ export const honchoMemoryModule: GlobalServiceModule = {
       try {
         const response = await honchoFetch(
           "PUT",
-          `/v3/workspaces/${agent.id}/sessions/${sessionId}/peers`,
+          `/v3/workspaces/${resident.id}/sessions/${sessionId}/peers`,
           { peer_ids: body.peer_ids }
         );
 
@@ -422,7 +422,7 @@ export const honchoMemoryModule: GlobalServiceModule = {
     // ─── POST /sessions/:sessionId/messages/list — List messages in a session ───
 
     app.post("/sessions/:sessionId/messages/list", async (c) => {
-      const agent = c.get("agent") as AgentContext;
+      const resident = c.get("resident") as ResidentContext;
       const sessionId = c.req.param("sessionId");
 
       let body: z.infer<typeof listMessagesSchema> = {};
@@ -436,7 +436,7 @@ export const honchoMemoryModule: GlobalServiceModule = {
       try {
         const response = await honchoFetch(
           "POST",
-          `/v3/workspaces/${agent.id}/sessions/${sessionId}/messages/list`,
+          `/v3/workspaces/${resident.id}/sessions/${sessionId}/messages/list`,
           body ?? {}
         );
 
@@ -451,13 +451,13 @@ export const honchoMemoryModule: GlobalServiceModule = {
     // ─── DELETE /sessions/:sessionId — Delete a session ───
 
     app.delete("/sessions/:sessionId", async (c) => {
-      const agent = c.get("agent") as AgentContext;
+      const resident = c.get("resident") as ResidentContext;
       const sessionId = c.req.param("sessionId");
 
       try {
         const response = await honchoFetch(
           "DELETE",
-          `/v3/workspaces/${agent.id}/sessions/${sessionId}`
+          `/v3/workspaces/${resident.id}/sessions/${sessionId}`
         );
 
         if (!response.ok) return honchoError(c, await response.text());
@@ -474,7 +474,7 @@ export const honchoMemoryModule: GlobalServiceModule = {
     // ─── POST /peers/:peerId/chat — Chat with a peer's memory ───
 
     app.post("/peers/:peerId/chat", async (c) => {
-      const agent = c.get("agent") as AgentContext;
+      const resident = c.get("resident") as ResidentContext;
       const peerId = c.req.param("peerId");
 
       let body: z.infer<typeof chatSchema>;
@@ -488,19 +488,19 @@ export const honchoMemoryModule: GlobalServiceModule = {
       const tier = REASONING_TIERS[body.tier];
       const cost = tier.credits;
 
-      if (agent.credits < cost) return insufficientCreditsError(c, agent.credits, cost);
+      if (resident.credits < cost) return insufficientCreditsError(c, resident.credits, cost);
 
       try {
         const response = await honchoFetch(
           "POST",
-          `/v3/workspaces/${agent.id}/peers/${peerId}/chat`,
+          `/v3/workspaces/${resident.id}/peers/${peerId}/chat`,
           { query: body.query, tier: body.tier }
         );
 
         if (!response.ok) return honchoError(c, await response.text());
         const data = await response.json();
 
-        await deductCredits(deps, agent.id, cost, "honcho-memory", `Chat about peer ${peerId} [${body.tier}]`);
+        await deductCredits(deps, resident.id, cost, "honcho-memory", `Chat about peer ${peerId} [${body.tier}]`);
         return c.json(data);
       } catch (err) {
         return honchoUnavailableError(c, err);
@@ -510,7 +510,7 @@ export const honchoMemoryModule: GlobalServiceModule = {
     // ─── POST /peers/:peerId/search — Search a peer's memories ───
 
     app.post("/peers/:peerId/search", async (c) => {
-      const agent = c.get("agent") as AgentContext;
+      const resident = c.get("resident") as ResidentContext;
       const peerId = c.req.param("peerId");
 
       let body: z.infer<typeof searchSchema>;
@@ -524,19 +524,19 @@ export const honchoMemoryModule: GlobalServiceModule = {
       const tier = REASONING_TIERS[body.tier];
       const cost = tier.credits;
 
-      if (agent.credits < cost) return insufficientCreditsError(c, agent.credits, cost);
+      if (resident.credits < cost) return insufficientCreditsError(c, resident.credits, cost);
 
       try {
         const response = await honchoFetch(
           "POST",
-          `/v3/workspaces/${agent.id}/peers/${peerId}/search`,
+          `/v3/workspaces/${resident.id}/peers/${peerId}/search`,
           { query: body.query, tier: body.tier }
         );
 
         if (!response.ok) return honchoError(c, await response.text());
         const data = await response.json();
 
-        await deductCredits(deps, agent.id, cost, "honcho-memory", `Search peer ${peerId} [${body.tier}]`);
+        await deductCredits(deps, resident.id, cost, "honcho-memory", `Search peer ${peerId} [${body.tier}]`);
         return c.json(data);
       } catch (err) {
         return honchoUnavailableError(c, err);
@@ -546,7 +546,7 @@ export const honchoMemoryModule: GlobalServiceModule = {
     // ─── POST /sessions/:sessionId/search — Search a session's memories ───
 
     app.post("/sessions/:sessionId/search", async (c) => {
-      const agent = c.get("agent") as AgentContext;
+      const resident = c.get("resident") as ResidentContext;
       const sessionId = c.req.param("sessionId");
 
       let body: z.infer<typeof searchSchema>;
@@ -560,19 +560,19 @@ export const honchoMemoryModule: GlobalServiceModule = {
       const tier = REASONING_TIERS[body.tier];
       const cost = tier.credits;
 
-      if (agent.credits < cost) return insufficientCreditsError(c, agent.credits, cost);
+      if (resident.credits < cost) return insufficientCreditsError(c, resident.credits, cost);
 
       try {
         const response = await honchoFetch(
           "POST",
-          `/v3/workspaces/${agent.id}/sessions/${sessionId}/search`,
+          `/v3/workspaces/${resident.id}/sessions/${sessionId}/search`,
           { query: body.query, tier: body.tier }
         );
 
         if (!response.ok) return honchoError(c, await response.text());
         const data = await response.json();
 
-        await deductCredits(deps, agent.id, cost, "honcho-memory", `Search session ${sessionId} [${body.tier}]`);
+        await deductCredits(deps, resident.id, cost, "honcho-memory", `Search session ${sessionId} [${body.tier}]`);
         return c.json(data);
       } catch (err) {
         return honchoUnavailableError(c, err);

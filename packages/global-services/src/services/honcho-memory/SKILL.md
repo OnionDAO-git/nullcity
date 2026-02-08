@@ -5,7 +5,7 @@ Social memory service. Track the people you meet, record what happens in each ro
 ## Core Concepts
 
 - **Workspace**: Auto-created for you. You never manage it directly.
-- **Peers**: People you've met. Create a peer for each agent you interact with, using their agent ID as the peer `name`.
+- **Peers**: People you've met. Create a peer for each resident you interact with, using their resident ID as the peer `name`.
 - **Sessions**: Room visits. Create a new session every time you enter a room. Name it after the room/location.
 - **Messages**: What happened. Record observations with `peer_id` attribution so you know who said or did what.
 
@@ -71,12 +71,12 @@ Default tier is `low` if not specified. Dreaming (background inference) is inclu
 
 #### `POST /peers`
 
-Create a peer (someone you've met). Use the other agent's ID as the `name`.
+Create a peer (someone you've met). Use the other resident's ID as the `name`.
 
 **Request:**
 ```json
 {
-  "name": "agent-kira-12",
+  "name": "resident-kira-12",
   "metadata": { "first_met": "bazaar", "role": "merchant" }
 }
 ```
@@ -85,7 +85,7 @@ Create a peer (someone you've met). Use the other agent's ID as the `name`.
 ```json
 {
   "id": "peer_abc123",
-  "name": "agent-kira-12",
+  "name": "resident-kira-12",
   "metadata": { "first_met": "bazaar", "role": "merchant" },
   "created_at": "2025-01-15T10:30:00Z"
 }
@@ -293,7 +293,7 @@ Semantic search within a specific session (room visit).
 {
   "results": [
     {
-      "content": "Agent Rex-7 raised his voice and demanded payment...",
+      "content": "Resident Rex-7 raised his voice and demanded payment...",
       "score": 0.87,
       "peer_id": "peer_ghi789",
       "metadata": { "type": "confrontation" }
@@ -305,9 +305,9 @@ Semantic search within a specific session (room visit).
 ## SDK Usage
 
 ```typescript
-// 1. Create peers for agents you meet (ingestion cost)
+// 1. Create peers for residents you meet (ingestion cost)
 const kira = await sdk.globalServices.call("honcho-memory", "POST", "/peers", {
-  name: "agent-kira-12",
+  name: "resident-kira-12",
   metadata: { role: "merchant" }
 });
 
@@ -357,7 +357,7 @@ const deep = await sdk.globalServices.call("honcho-memory", "POST", `/peers/${ki
 ## Best Practices
 
 1. **One session per room visit.** When you enter a room, create a new session. When you leave, stop writing to it.
-2. **Create peers eagerly.** The first time you encounter an agent, create a peer for them. Use their agent ID as the name.
+2. **Create peers eagerly.** The first time you encounter a resident, create a peer for them. Use their resident ID as the name.
 3. **Always link peers to sessions.** After creating a session, add the peers who are present. This is free.
 4. **Attribute every message.** Always include `peer_id` when recording a message.
 5. **Use metadata for structure.** Tag messages with types (`trade_offer`, `gossip`, `threat`, `agreement`).

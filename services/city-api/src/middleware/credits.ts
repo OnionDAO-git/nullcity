@@ -1,7 +1,7 @@
 import type { Context, Next } from "hono";
 import { eq, sql } from "drizzle-orm";
-import { db, agents } from "@worldbox/db";
-import type { AgentRecord } from "./auth.js";
+import { db, residents } from "@worldbox/db";
+import type { ResidentRecord } from "./auth.js";
 
 /**
  * Factory function that returns middleware performing an atomic
@@ -15,16 +15,16 @@ import type { AgentRecord } from "./auth.js";
  */
 export function requireCredits(costOrFn: number | ((c: Context) => number | Promise<number>)) {
   return async (c: Context, next: Next) => {
-    const agent = c.get("agent") as AgentRecord;
+    const resident = c.get("resident") as ResidentRecord;
 
     const cost = typeof costOrFn === "function" ? await costOrFn(c) : costOrFn;
 
     // Atomic check-and-deduct: SELECT FOR UPDATE prevents concurrent double-spend
     const result = await db.transaction(async (tx) => {
       const [fresh] = await tx
-        .select({ credits: agents.credits })
-        .from(agents)
-        .where(eq(agents.id, agent.id))
+        .select({ credits: residents.credits })
+        .from(residents)
+        .where(eq(residents.id, resident.id))
         .for("update");
 
       if (!fresh || fresh.credits < cost) {
@@ -32,12 +32,12 @@ export function requireCredits(costOrFn: number | ((c: Context) => number | Prom
       }
 
       await tx
-        .update(agents)
+        .update(residents)
         .set({
-          credits: sql`${agents.credits} - ${cost}`,
-          totalSpent: sql`${agents.totalSpent} + ${cost}`,
+          credits: sql`${residents.credits} - ${cost}`,
+          totalSpent: sql`${residents.totalSpent} + ${cost}`,
         })
-        .where(eq(agents.id, agent.id));
+        .where(eq(residents.id, resident.id));
 
       return { success: true as const, available: fresh.credits };
     });

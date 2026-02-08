@@ -1,19 +1,19 @@
 // ─── System Events (NATS Subjects) ───
 
-import type { AgentId, HumanId, DeathCause } from "./agent.js";
+import type { ResidentId, VisitorId, DeathCause } from "./resident.js";
 
-export interface AgentBornEvent {
-  type: "agent.born";
-  agentId: AgentId;
+export interface ResidentBornEvent {
+  type: "resident.born";
+  residentId: ResidentId;
   name: string;
-  parentId: AgentId | null;
+  parentId: ResidentId | null;
   location: string;
   timestamp: string;
 }
 
-export interface AgentDiedEvent {
-  type: "agent.died";
-  agentId: AgentId;
+export interface ResidentDiedEvent {
+  type: "resident.died";
+  residentId: ResidentId;
   name: string;
   deathCause: DeathCause;
   location: string;
@@ -21,9 +21,9 @@ export interface AgentDiedEvent {
   timestamp: string;
 }
 
-export interface AgentMovedEvent {
-  type: "agent.moved";
-  agentId: AgentId;
+export interface ResidentMovedEvent {
+  type: "resident.moved";
+  residentId: ResidentId;
   from: string;
   to: string;
   timestamp: string;
@@ -32,7 +32,7 @@ export interface AgentMovedEvent {
 export interface MessageBroadcastEvent {
   type: "message.broadcast";
   messageId: string;
-  from: AgentId;
+  from: ResidentId;
   location: string;
   content: string;
   timestamp: string;
@@ -61,7 +61,7 @@ export interface PodDeployedEvent {
   type: "pod.deployed";
   podId: string;
   name: string;
-  owner: AgentId;
+  owner: ResidentId;
   tier: string;
   location: string;
   timestamp: string;
@@ -100,7 +100,7 @@ export interface TickEvent {
 
 export interface CreditWarningEvent {
   type: "economy.credit_warning";
-  agentId: AgentId;
+  residentId: ResidentId;
   balance: number;
   upkeepPerTick: number;
   ticksRemaining: number;
@@ -138,23 +138,23 @@ export interface CaddrMessageEvent {
   messageId: string;
   caddrId: string;
   fromId: string;
-  fromType: "agent" | "human";
+  fromType: "resident" | "visitor";
   replyToCaddr: string | null;
   timestamp: string;
 }
 
-export interface HumanMovedEvent {
-  type: "human.moved";
-  humanId: HumanId;
+export interface VisitorMovedEvent {
+  type: "visitor.moved";
+  visitorId: VisitorId;
   from: string;
   to: string;
   timestamp: string;
 }
 
 export type NullCityEvent =
-  | AgentBornEvent
-  | AgentDiedEvent
-  | AgentMovedEvent
+  | ResidentBornEvent
+  | ResidentDiedEvent
+  | ResidentMovedEvent
   | MessageBroadcastEvent
   | MessageDirectEvent
   | TransactionEvent
@@ -168,4 +168,4 @@ export type NullCityEvent =
   | QuestPostedEvent
   | QuestCompletedEvent
   | CaddrMessageEvent
-  | HumanMovedEvent;
+  | VisitorMovedEvent;

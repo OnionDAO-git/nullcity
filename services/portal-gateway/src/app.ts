@@ -2,8 +2,8 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 import { portalRoutes } from "./routes/portals.js";
-import { humanRoutes } from "./routes/humans.js";
-import { humanPortalRoutes } from "./routes/human-portal.js";
+import { visitorRoutes } from "./routes/visitors.js";
+import { visitorPortalRoutes } from "./routes/visitor-portal.js";
 import { dashboardRoutes } from "./routes/dashboard.js";
 import { soulRoutes } from "./routes/souls.js";
 import { adminRoutes } from "./routes/admin.js";
@@ -26,8 +26,8 @@ app.get("/health", (c) =>
 
 // ─── REST Routes ───
 app.route("/v1/portals", portalRoutes);
-app.route("/v1/humans", humanRoutes);
-app.route("/v1/humans", humanPortalRoutes);
+app.route("/v1/visitors", visitorRoutes);
+app.route("/v1/visitors", visitorPortalRoutes);
 app.route("/v1/dashboard", dashboardRoutes);
 app.route("/v1", soulRoutes);
 app.route("/v1/admin", adminRoutes);
@@ -43,8 +43,8 @@ app.get("/ws", (c) =>
       clientMessages: [
         "portal_connect",
         "dashboard_connect",
-        "human_auth",
-        "human_message",
+        "visitor_auth",
+        "visitor_message",
         "portal_broadcast",
         "camera_feed",
         "heartbeat",
@@ -52,8 +52,8 @@ app.get("/ws", (c) =>
       serverMessages: [
         "authenticated",
         "room_message",
-        "agent_entered",
-        "agent_left",
+        "resident_entered",
+        "resident_left",
         "print_request",
         "activity_update",
         "error",

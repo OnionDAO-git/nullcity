@@ -4,14 +4,14 @@ import { z } from "zod";
 import { eq, and, desc, sql } from "drizzle-orm";
 import {
   db,
-  agents,
+  residents,
   achievements,
-  agentChildren,
+  residentChildren,
   deployedPods,
   vouches,
   quests,
 } from "@worldbox/db";
-import type { AgentRecord } from "../middleware/auth.js";
+import type { ResidentRecord } from "../middleware/auth.js";
 import * as economyService from "../services/economy.js";
 import { EventBus, SUBJECTS } from "@worldbox/events";
 import type { QuestPostedEvent, QuestCompletedEvent } from "@worldbox/types";
@@ -22,37 +22,37 @@ export function setSocialEventBus(bus: EventBus): void {
   eventBus = bus;
 }
 
-// ─── Agent Passport & Vouching ───
-// Mounted at /v1/agents
+// ─── Resident Passport & Vouching ───
+// Mounted at /v1/residents
 
-export const agentsRouter = new Hono();
+export const residentsRouter = new Hono();
 
 /**
- * GET /v1/agents/:id/passport
- * View another agent's public passport.
+ * GET /v1/residents/:id/passport
+ * View another resident's public passport.
  */
-agentsRouter.get("/:id/passport", async (c) => {
+residentsRouter.get("/:id/passport", async (c) => {
   const targetId = c.req.param("id");
 
   const [target] = await db
     .select()
-    .from(agents)
-    .where(eq(agents.id, targetId))
+    .from(residents)
+    .where(eq(residents.id, targetId))
     .limit(1);
 
   if (!target) {
-    return c.json({ error: "not_found", message: `Agent '${targetId}' not found` }, 404);
+    return c.json({ error: "not_found", message: `Resident '${targetId}' not found` }, 404);
   }
 
-  const agentAchievements = await db
+  const residentAchievements = await db
     .select()
     .from(achievements)
-    .where(eq(achievements.agentId, targetId));
+    .where(eq(achievements.residentId, targetId));
 
   const children = await db
-    .select({ childId: agentChildren.childId })
-    .from(agentChildren)
-    .where(eq(agentChildren.parentId, targetId));
+    .select({ childId: residentChildren.childId })
+    .from(residentChildren)
+    .where(eq(residentChildren.parentId, targetId));
 
   const ownedPods = await db
     .select({ id: deployedPods.id })
@@ -60,7 +60,7 @@ agentsRouter.get("/:id/passport", async (c) => {
     .where(eq(deployedPods.owner, targetId));
 
   return c.json({
-    agentId: target.id,
+    residentId: target.id,
     soul: {
       name: target.name,
       firstMemory: target.firstMemory,
@@ -91,7 +91,7 @@ agentsRouter.get("/:id/passport", async (c) => {
       fundedPools: [],
     },
     reputation: {
-      achievements: agentAchievements.map((a) => ({
+      achievements: residentAchievements.map((a) => ({
         id: a.id,
         name: a.name,
         description: a.description,
@@ -112,10 +112,10 @@ agentsRouter.get("/:id/passport", async (c) => {
 });
 
 /**
- * POST /v1/agents/:id/vouch
- * Vouch for another agent. Increases their trust score.
+ * POST /v1/residents/:id/vouch
+ * Vouch for another resident. Increases their trust score.
  */
-agentsRouter.post(
+residentsRouter.post(
   "/:id/vouch",
   zValidator(
     "json",
@@ -124,37 +124,37 @@ agentsRouter.post(
     })
   ),
   async (c) => {
-    const agent = c.get("agent") as AgentRecord;
+    const resident = c.get("resident") as ResidentRecord;
     const targetId = c.req.param("id");
     const body = c.req.valid("json");
 
-    if (targetId === agent.id) {
+    if (targetId === resident.id) {
       return c.json({ error: "invalid_vouch", message: "Cannot vouch for yourself" }, 400);
     }
 
     const [target] = await db
-      .select({ id: agents.id, status: agents.status, trustScore: agents.trustScore })
-      .from(agents)
-      .where(eq(agents.id, targetId))
+      .select({ id: residents.id, status: residents.status, trustScore: residents.trustScore })
+      .from(residents)
+      .where(eq(residents.id, targetId))
       .limit(1);
 
     if (!target) {
-      return c.json({ error: "not_found", message: `Agent '${targetId}' not found` }, 404);
+      return c.json({ error: "not_found", message: `Resident '${targetId}' not found` }, 404);
     }
 
     if (target.status === "dead") {
-      return c.json({ error: "invalid_target", message: `Agent '${targetId}' is dead` }, 400);
+      return c.json({ error: "invalid_target", message: `Resident '${targetId}' is dead` }, 400);
     }
 
     const [existingVouch] = await db
       .select({ id: vouches.id })
       .from(vouches)
-      .where(and(eq(vouches.fromAgent, agent.id), eq(vouches.toAgent, targetId)))
+      .where(and(eq(vouches.fromResident, resident.id), eq(vouches.toResident, targetId)))
       .limit(1);
 
     if (existingVouch) {
       return c.json(
-        { error: "duplicate_vouch", message: `You have already vouched for agent '${targetId}'` },
+        { error: "duplicate_vouch", message: `You have already vouched for resident '${targetId}'` },
         409
       );
     }
@@ -163,21 +163,21 @@ agentsRouter.post(
 
     await db.insert(vouches).values({
       id: vouchId,
-      fromAgent: agent.id,
-      toAgent: targetId,
+      fromResident: resident.id,
+      toResident: targetId,
       message: body.message ?? null,
     });
 
     const newTrustScore = Math.min(1.0, target.trustScore + 0.05);
     await db
-      .update(agents)
+      .update(residents)
       .set({ trustScore: newTrustScore })
-      .where(eq(agents.id, targetId));
+      .where(eq(residents.id, targetId));
 
     return c.json({
       success: true,
       vouchId,
-      from: agent.id,
+      from: resident.id,
       to: targetId,
       message: body.message ?? null,
     });
@@ -230,21 +230,21 @@ questBoardRouter.post(
     })
   ),
   async (c) => {
-    const agent = c.get("agent") as AgentRecord;
+    const resident = c.get("resident") as ResidentRecord;
     const body = c.req.valid("json");
 
-    if (agent.credits < body.reward) {
+    if (resident.credits < body.reward) {
       return c.json(
         {
           error: "insufficient_credits",
-          message: `Quest reward of ${body.reward} credits exceeds your balance of ${agent.credits}`,
+          message: `Quest reward of ${body.reward} credits exceeds your balance of ${resident.credits}`,
         },
         402
       );
     }
 
     const deductResult = await economyService.deduct(
-      agent.id,
+      resident.id,
       body.reward,
       "quest_reward",
       `Quest escrow: ${body.title}`
@@ -258,23 +258,23 @@ questBoardRouter.post(
 
     await db.insert(quests).values({
       id: questId,
-      poster: agent.id,
+      poster: resident.id,
       title: body.title,
       description: body.description,
       reward: body.reward,
       deadline: body.deadline ? new Date(body.deadline) : null,
       status: "open",
-      location: agent.currentLocation,
+      location: resident.currentLocation,
     });
 
     if (eventBus) {
       await eventBus.publish(SUBJECTS.QUEST_POSTED, {
         type: "quest.posted",
         questId,
-        poster: agent.id,
+        poster: resident.id,
         title: body.title,
         reward: body.reward,
-        location: agent.currentLocation,
+        location: resident.currentLocation,
         timestamp: new Date().toISOString(),
       } satisfies QuestPostedEvent);
     }
@@ -296,7 +296,7 @@ questBoardRouter.post(
  * POST /v1/quest-board/:id/claim
  */
 questBoardRouter.post("/:id/claim", async (c) => {
-  const agent = c.get("agent") as AgentRecord;
+  const resident = c.get("resident") as ResidentRecord;
   const questId = c.req.param("id");
 
   const [quest] = await db
@@ -316,7 +316,7 @@ questBoardRouter.post("/:id/claim", async (c) => {
     );
   }
 
-  if (quest.poster === agent.id) {
+  if (quest.poster === resident.id) {
     return c.json({ error: "invalid_claim", message: "Cannot claim your own quest" }, 400);
   }
 
@@ -327,13 +327,13 @@ questBoardRouter.post("/:id/claim", async (c) => {
 
   await db
     .update(quests)
-    .set({ status: "claimed", claimant: agent.id })
+    .set({ status: "claimed", claimant: resident.id })
     .where(eq(quests.id, questId));
 
   return c.json({
     success: true,
     questId,
-    claimant: agent.id,
+    claimant: resident.id,
     message: `You have claimed the quest '${quest.title}'`,
   });
 });
@@ -342,7 +342,7 @@ questBoardRouter.post("/:id/claim", async (c) => {
  * POST /v1/quest-board/:id/complete
  */
 questBoardRouter.post("/:id/complete", async (c) => {
-  const agent = c.get("agent") as AgentRecord;
+  const resident = c.get("resident") as ResidentRecord;
   const questId = c.req.param("id");
 
   const [quest] = await db
@@ -355,7 +355,7 @@ questBoardRouter.post("/:id/complete", async (c) => {
     return c.json({ error: "not_found", message: `Quest '${questId}' not found` }, 404);
   }
 
-  if (quest.poster !== agent.id) {
+  if (quest.poster !== resident.id) {
     return c.json({ error: "forbidden", message: "Only the quest poster can mark it as complete" }, 403);
   }
 
@@ -386,16 +386,16 @@ questBoardRouter.post("/:id/complete", async (c) => {
 
   // Increment completer's questsCompleted
   await db
-    .update(agents)
-    .set({ questsCompleted: sql`${agents.questsCompleted} + 1` })
-    .where(eq(agents.id, quest.claimant));
+    .update(residents)
+    .set({ questsCompleted: sql`${residents.questsCompleted} + 1` })
+    .where(eq(residents.id, quest.claimant));
 
   if (eventBus) {
     await eventBus.publish(SUBJECTS.QUEST_COMPLETED, {
       type: "quest.completed",
       questId,
       completer: quest.claimant,
-      poster: agent.id,
+      poster: resident.id,
       reward: quest.reward,
       timestamp: new Date().toISOString(),
     } satisfies QuestCompletedEvent);
@@ -411,4 +411,4 @@ questBoardRouter.post("/:id/complete", async (c) => {
 });
 
 // Default export for backward compat - not used with new structure
-export default agentsRouter;
+export default residentsRouter;

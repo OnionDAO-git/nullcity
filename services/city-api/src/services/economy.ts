@@ -1,7 +1,7 @@
 import { eq, and, sql } from "drizzle-orm";
 import {
   db,
-  agents,
+  residents,
   transactions,
   creditPools,
   poolContributors,
@@ -14,7 +14,7 @@ import { ECONOMY, HOUSE_ROOM_UPKEEP } from "@worldbox/types";
 // ─── Credit Transfer ───
 
 /**
- * Atomically transfer credits between agents, logging the transaction.
+ * Atomically transfer credits between residents, logging the transaction.
  * Validates sufficient balance before transferring.
  */
 export async function transfer(
@@ -36,13 +36,13 @@ export async function transfer(
       // If fromId is not "system", deduct from sender
       if (fromId !== "system") {
         const [sender] = await tx
-          .select({ credits: agents.credits })
-          .from(agents)
-          .where(eq(agents.id, fromId))
+          .select({ credits: residents.credits })
+          .from(residents)
+          .where(eq(residents.id, fromId))
           .for("update");
 
         if (!sender) {
-          throw new Error(`Sender agent '${fromId}' not found`);
+          throw new Error(`Sender resident '${fromId}' not found`);
         }
 
         if (sender.credits < amount) {
@@ -50,17 +50,17 @@ export async function transfer(
         }
 
         await tx
-          .update(agents)
+          .update(residents)
           .set({
-            credits: sql`${agents.credits} - ${amount}`,
-            totalSpent: sql`${agents.totalSpent} + ${amount}`,
+            credits: sql`${residents.credits} - ${amount}`,
+            totalSpent: sql`${residents.totalSpent} + ${amount}`,
           })
-          .where(eq(agents.id, fromId));
+          .where(eq(residents.id, fromId));
       }
 
       // If toId is not "system", credit receiver
       if (toId !== "system") {
-        // Check if it's a pool or an agent
+        // Check if it's a pool or a resident
         const isPool = toId.startsWith("pool-");
         if (isPool) {
           await tx
@@ -69,12 +69,12 @@ export async function transfer(
             .where(eq(creditPools.id, toId));
         } else {
           await tx
-            .update(agents)
+            .update(residents)
             .set({
-              credits: sql`${agents.credits} + ${amount}`,
-              totalEarned: sql`${agents.totalEarned} + ${amount}`,
+              credits: sql`${residents.credits} + ${amount}`,
+              totalEarned: sql`${residents.totalEarned} + ${amount}`,
             })
-            .where(eq(agents.id, toId));
+            .where(eq(residents.id, toId));
         }
       }
 
@@ -97,32 +97,32 @@ export async function transfer(
 }
 
 /**
- * Deduct credits directly from an agent (for upkeep, costs, etc.)
- * without crediting another agent — credits go to "system".
+ * Deduct credits directly from a resident (for upkeep, costs, etc.)
+ * without crediting another resident — credits go to "system".
  */
 export async function deduct(
-  agentId: string,
+  residentId: string,
   amount: number,
   type: TransactionType,
   memo: string | null = null
 ): Promise<{ success: true; transactionId: string } | { success: false; error: string }> {
-  return transfer(agentId, "system", amount, type, memo);
+  return transfer(residentId, "system", amount, type, memo);
 }
 
 // ─── Upkeep Calculations ───
 
 /**
- * Calculate the total per-tick upkeep cost for an agent.
+ * Calculate the total per-tick upkeep cost for a resident.
  * Includes: spark (1/tick) + house room costs.
  */
-export async function getUpkeepRate(agentId: string): Promise<number> {
+export async function getUpkeepRate(residentId: string): Promise<number> {
   let total = ECONOMY.SPARK_UPKEEP_PER_TICK; // Base spark cost
 
   // House room costs
   const rooms = await db
     .select({ type: houseRooms.type })
     .from(houseRooms)
-    .where(eq(houseRooms.agentId, agentId));
+    .where(eq(houseRooms.residentId, residentId));
 
   for (const room of rooms) {
     const roomType = room.type as keyof typeof HOUSE_ROOM_UPKEEP;
@@ -133,15 +133,15 @@ export async function getUpkeepRate(agentId: string): Promise<number> {
 }
 
 /**
- * Deduct spark + house room upkeep for one agent in one tick.
+ * Deduct spark + house room upkeep for one resident in one tick.
  * Returns the amount deducted or an error.
  */
 export async function deductUpkeep(
-  agentId: string
+  residentId: string
 ): Promise<{ success: true; amount: number } | { success: false; error: string }> {
-  const rate = await getUpkeepRate(agentId);
+  const rate = await getUpkeepRate(residentId);
 
-  const result = await deduct(agentId, rate, "spark_upkeep", `Tick upkeep: spark + rooms`);
+  const result = await deduct(residentId, rate, "spark_upkeep", `Tick upkeep: spark + rooms`);
   if (!result.success) {
     return result;
   }
@@ -204,10 +204,10 @@ export async function deductPoolUpkeep(
 // ─── Pool Management ───
 
 /**
- * Fund a credit pool with credits from an agent.
+ * Fund a credit pool with credits from a resident.
  */
 export async function fundPool(
-  agentId: string,
+  residentId: string,
   poolId: string,
   amount: number
 ): Promise<{ success: true; transactionId: string } | { success: false; error: string }> {
@@ -219,25 +219,25 @@ export async function fundPool(
 
   try {
     await db.transaction(async (tx) => {
-      // Deduct from agent
-      const [agent] = await tx
-        .select({ credits: agents.credits })
-        .from(agents)
-        .where(eq(agents.id, agentId))
+      // Deduct from resident
+      const [resident] = await tx
+        .select({ credits: residents.credits })
+        .from(residents)
+        .where(eq(residents.id, residentId))
         .for("update");
 
-      if (!agent) throw new Error(`Agent '${agentId}' not found`);
-      if (agent.credits < amount) {
-        throw new Error(`Insufficient credits: have ${agent.credits}, need ${amount}`);
+      if (!resident) throw new Error(`Resident '${residentId}' not found`);
+      if (resident.credits < amount) {
+        throw new Error(`Insufficient credits: have ${resident.credits}, need ${amount}`);
       }
 
       await tx
-        .update(agents)
+        .update(residents)
         .set({
-          credits: sql`${agents.credits} - ${amount}`,
-          totalSpent: sql`${agents.totalSpent} + ${amount}`,
+          credits: sql`${residents.credits} - ${amount}`,
+          totalSpent: sql`${residents.totalSpent} + ${amount}`,
         })
-        .where(eq(agents.id, agentId));
+        .where(eq(residents.id, residentId));
 
       // Credit pool
       await tx
@@ -252,7 +252,7 @@ export async function fundPool(
         .where(
           and(
             eq(poolContributors.poolId, poolId),
-            eq(poolContributors.agentId, agentId)
+            eq(poolContributors.residentId, residentId)
           )
         );
 
@@ -265,7 +265,7 @@ export async function fundPool(
         await tx.insert(poolContributors).values({
           id: crypto.randomUUID(),
           poolId,
-          agentId,
+          residentId,
           totalContributed: amount,
         });
       }
@@ -274,7 +274,7 @@ export async function fundPool(
       await tx.insert(transactions).values({
         id: transactionId,
         type: "pool_fund",
-        fromId: agentId,
+        fromId: residentId,
         toId: poolId,
         amount,
         memo: `Fund pool ${poolId}`,
@@ -307,7 +307,7 @@ export async function getPool(poolId: string) {
   return {
     ...pool,
     contributors: contributors.map((c) => ({
-      agentId: c.agentId,
+      residentId: c.residentId,
       totalContributed: c.totalContributed,
     })),
   };

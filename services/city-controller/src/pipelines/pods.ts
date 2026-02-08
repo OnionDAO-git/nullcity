@@ -7,7 +7,7 @@
 // - Processes cascading shutdowns
 
 import { eq } from "drizzle-orm";
-import { db, deployedPods, agentLocations, messages } from "@worldbox/db";
+import { db, deployedPods, residentLocations, messages } from "@worldbox/db";
 import type { EventBus } from "@worldbox/events";
 import { SUBJECTS } from "@worldbox/events";
 import type { PodShutdownEvent, ConnectionRemovedEvent } from "@worldbox/types";
@@ -15,7 +15,7 @@ import { k8sApi } from "../k8s.js";
 import {
   cascadeShutdown,
   findOrphanedPods,
-  getAgentsAtLocation,
+  getResidentsAtLocation,
   removeConnectionsForPod,
 } from "../services/geography.js";
 import { CONFIG } from "../config.js";
@@ -29,7 +29,7 @@ let isProcessing = false;
 
 /**
  * Shut down a single deployed pod:
- * 1. Notify agents at the location
+ * 1. Notify residents at the location
  * 2. Mark pod as shutdown in DB
  * 3. Delete K8s pod if it exists
  * 4. Remove all connections
@@ -62,31 +62,31 @@ async function shutdownPod(
     return [];
   }
 
-  // 1. Notify agents at the location
-  const agentsPresent = await getAgentsAtLocation(podId);
+  // 1. Notify residents at the location
+  const residentsPresent = await getResidentsAtLocation(podId);
   const now = new Date();
 
-  for (const agentId of agentsPresent) {
+  for (const residentId of residentsPresent) {
     try {
       await db.insert(messages).values({
-        id: `msg-pod-shutdown-${podId}-${agentId}-${now.getTime()}`,
+        id: `msg-pod-shutdown-${podId}-${residentId}-${now.getTime()}`,
         type: "system",
         fromId: "system",
-        toId: agentId,
+        toId: residentId,
         location: podId,
         content: `LOCATION SHUTTING DOWN: ${pod.name} (${podId}) is shutting down due to ${reason}. You must leave immediately.`,
       });
 
-      // Move agent back to their home
-      const homeLocation = `${CONFIG.NAMESPACE_HOUSING}/${agentId}`;
+      // Move resident back to their home
+      const homeLocation = `${CONFIG.NAMESPACE_HOUSING}/${residentId}`;
       await db
-        .update(agentLocations)
+        .update(residentLocations)
         .set({ location: homeLocation, enteredAt: now })
-        .where(eq(agentLocations.agentId, agentId));
+        .where(eq(residentLocations.residentId, residentId));
 
-      log.info(`Relocated agent ${agentId} from ${podId} to home`);
+      log.info(`Relocated resident ${residentId} from ${podId} to home`);
     } catch (err) {
-      log.error(`Failed to notify/relocate agent ${agentId} from pod ${podId}`, {
+      log.error(`Failed to notify/relocate resident ${residentId} from pod ${podId}`, {
         error: String(err),
       });
     }
@@ -158,20 +158,20 @@ async function shutdownPod(
         .set({ status: "orphaned" })
         .where(eq(deployedPods.id, orphanId));
 
-      // Notify agents at orphaned locations
-      const orphanAgents = await getAgentsAtLocation(orphanId);
-      for (const agentId of orphanAgents) {
+      // Notify residents at orphaned locations
+      const orphanResidents = await getResidentsAtLocation(orphanId);
+      for (const residentId of orphanResidents) {
         try {
           await db.insert(messages).values({
-            id: `msg-orphaned-${orphanId}-${agentId}-${now.getTime()}`,
+            id: `msg-orphaned-${orphanId}-${residentId}-${now.getTime()}`,
             type: "system",
             fromId: "system",
-            toId: agentId,
+            toId: residentId,
             location: orphanId,
             content: `WARNING: This location (${orphanId}) is now orphaned -- disconnected from the city. It will shut down soon unless reconnected.`,
           });
         } catch (err) {
-          log.warn(`Failed to notify ${agentId} about orphaned pod ${orphanId}`);
+          log.warn(`Failed to notify ${residentId} about orphaned pod ${orphanId}`);
         }
       }
     }

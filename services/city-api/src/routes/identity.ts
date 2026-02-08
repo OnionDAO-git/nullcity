@@ -2,8 +2,8 @@ import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
-import { db, agents, achievements, agentChildren, deployedPods } from "@worldbox/db";
-import type { AgentRecord } from "../middleware/auth.js";
+import { db, residents, achievements, residentChildren, deployedPods } from "@worldbox/db";
+import type { ResidentRecord } from "../middleware/auth.js";
 import { requireLocation } from "../middleware/location.js";
 import * as meshService from "../services/mesh.js";
 
@@ -11,100 +11,100 @@ const identity = new Hono();
 
 /**
  * GET /v1/me
- * Returns the authenticated agent's full passport and current status.
+ * Returns the authenticated resident's full passport and current status.
  */
 identity.get("/", async (c) => {
-  const agent = c.get("agent") as AgentRecord;
+  const resident = c.get("resident") as ResidentRecord;
 
   // Fetch achievements
-  const agentAchievements = await db
+  const residentAchievements = await db
     .select()
     .from(achievements)
-    .where(eq(achievements.agentId, agent.id));
+    .where(eq(achievements.residentId, resident.id));
 
   // Fetch children
   const children = await db
-    .select({ childId: agentChildren.childId })
-    .from(agentChildren)
-    .where(eq(agentChildren.parentId, agent.id));
+    .select({ childId: residentChildren.childId })
+    .from(residentChildren)
+    .where(eq(residentChildren.parentId, resident.id));
 
   // Fetch owned pods
   const ownedPods = await db
     .select({ id: deployedPods.id })
     .from(deployedPods)
-    .where(eq(deployedPods.owner, agent.id));
+    .where(eq(deployedPods.owner, resident.id));
 
   // Fetch representative-of pods
   const repPods = await db
     .select({ id: deployedPods.id })
     .from(deployedPods)
-    .where(eq(deployedPods.representative, agent.id));
+    .where(eq(deployedPods.representative, resident.id));
 
   return c.json({
     passport: {
-      agentId: agent.id,
+      residentId: resident.id,
       soul: {
-        name: agent.name,
-        firstMemory: agent.firstMemory,
-        aesthetic: agent.aesthetic,
+        name: resident.name,
+        firstMemory: resident.firstMemory,
+        aesthetic: resident.aesthetic,
       },
       vessel: {
-        type: agent.vesselType,
-        developerId: agent.developerId,
+        type: resident.vesselType,
+        developerId: resident.developerId,
       },
       lineage: {
-        parent: agent.parentId,
-        generation: agent.generation,
+        parent: resident.parentId,
+        generation: resident.generation,
         children: children.map((ch) => ch.childId),
       },
       status: {
-        alive: agent.status === "alive",
-        birthTime: agent.birthTime.toISOString(),
-        maxDeathTime: agent.maxDeathTime.toISOString(),
-        currentLocation: agent.currentLocation,
-        causeOfDeath: agent.causeOfDeath as string | null,
+        alive: resident.status === "alive",
+        birthTime: resident.birthTime.toISOString(),
+        maxDeathTime: resident.maxDeathTime.toISOString(),
+        currentLocation: resident.currentLocation,
+        causeOfDeath: resident.causeOfDeath as string | null,
       },
       economy: {
-        credits: agent.credits,
-        totalEarned: agent.totalEarned,
-        totalSpent: agent.totalSpent,
+        credits: resident.credits,
+        totalEarned: resident.totalEarned,
+        totalSpent: resident.totalSpent,
         ownedPods: ownedPods.map((p) => p.id),
         representativeOf: repPods.map((p) => p.id),
         fundedPools: [], // Filled in via poolContributors if needed
       },
       reputation: {
-        achievements: agentAchievements.map((a) => ({
+        achievements: residentAchievements.map((a) => ({
           id: a.id,
           name: a.name,
           description: a.description,
           timestamp: a.timestamp.toISOString(),
         })),
-        questsCompleted: agent.questsCompleted,
-        trustScore: agent.trustScore,
+        questsCompleted: resident.questsCompleted,
+        trustScore: resident.trustScore,
       },
       discovery: {
-        knownLocations: agent.knownLocations ?? [],
-        knownExits: agent.knownExits ?? [],
+        knownLocations: resident.knownLocations ?? [],
+        knownExits: resident.knownExits ?? [],
       },
       legacy: {
-        libraryContribution: agent.libraryContribution ?? "",
-        bequeathedTo: agent.bequeathedTo,
+        libraryContribution: resident.libraryContribution ?? "",
+        bequeathedTo: resident.bequeathedTo,
       },
     },
-    credits: agent.credits,
-    location: agent.currentLocation,
+    credits: resident.credits,
+    location: resident.currentLocation,
     status: "alive" as const,
   });
 });
 
 /**
  * GET /v1/me/messages
- * Returns recent messages for the agent. HOME ONLY.
+ * Returns recent messages for the resident. HOME ONLY.
  */
 identity.get("/messages", requireLocation("home"), async (c) => {
-  const agent = c.get("agent") as AgentRecord;
+  const resident = c.get("resident") as ResidentRecord;
 
-  const result = await meshService.getMessagesForAgent(agent.id, agent.currentLocation);
+  const result = await meshService.getMessagesForResident(resident.id, resident.currentLocation);
 
   return c.json({
     messages: [
@@ -116,7 +116,7 @@ identity.get("/messages", requireLocation("home"), async (c) => {
 
 /**
  * POST /v1/me/messages/send
- * Send a direct message to another agent. HOME ONLY.
+ * Send a direct message to another resident. HOME ONLY.
  */
 identity.post(
   "/messages/send",
@@ -129,24 +129,24 @@ identity.post(
     })
   ),
   async (c) => {
-    const agent = c.get("agent") as AgentRecord;
+    const resident = c.get("resident") as ResidentRecord;
     const body = c.req.valid("json");
 
-    // Verify target agent exists
+    // Verify target resident exists
     const [target] = await db
-      .select({ id: agents.id, status: agents.status })
-      .from(agents)
-      .where(eq(agents.id, body.to));
+      .select({ id: residents.id, status: residents.status })
+      .from(residents)
+      .where(eq(residents.id, body.to));
 
     if (!target) {
-      return c.json({ error: "not_found", message: `Agent '${body.to}' not found` }, 404);
+      return c.json({ error: "not_found", message: `Resident '${body.to}' not found` }, 404);
     }
 
     if (target.status === "dead") {
-      return c.json({ error: "invalid_target", message: `Agent '${body.to}' is dead and cannot receive messages` }, 400);
+      return c.json({ error: "invalid_target", message: `Resident '${body.to}' is dead and cannot receive messages` }, 400);
     }
 
-    const messageId = await meshService.sendDirectMessage(agent.id, body.to, body.content);
+    const messageId = await meshService.sendDirectMessage(resident.id, body.to, body.content);
 
     return c.json({ success: true, messageId });
   }

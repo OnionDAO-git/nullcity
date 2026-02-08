@@ -1,13 +1,13 @@
-// ─── Agent Identity & Lifecycle ───
+// ─── Resident Identity & Lifecycle ───
 
-export type AgentId = string;
-export type HumanId = string;
+export type ResidentId = string;
+export type VisitorId = string;
 
-export type AgentStatus = "alive" | "dead";
+export type ResidentStatus = "alive" | "dead";
 export type DeathCause = "natural" | "credits" | "crash" | "voluntary";
 
-export interface AgentPassport {
-  agentId: AgentId;
+export interface ResidentPassport {
+  residentId: ResidentId;
   soul: {
     name: string;
     firstMemory: string;
@@ -18,9 +18,9 @@ export interface AgentPassport {
     developerId: string;
   };
   lineage: {
-    parent: AgentId | null;
+    parent: ResidentId | null;
     generation: number;
-    children: AgentId[];
+    children: ResidentId[];
   };
   status: {
     alive: boolean;
@@ -48,7 +48,7 @@ export interface AgentPassport {
   };
   legacy: {
     libraryContribution: string;
-    bequeathedTo: AgentId | null;
+    bequeathedTo: ResidentId | null;
   };
 }
 
@@ -70,7 +70,7 @@ export interface SoulDefinition {
   moralAlignment: string;
   quirksAndTraits: string;
   dormantTriggers: string | null;
-  creatorId: HumanId;
+  creatorId: VisitorId;
   createdAt: string;
 }
 
@@ -81,7 +81,7 @@ export interface PendingSoul {
   aestheticDescription: string;
   frameworkId: string;
   frameworkConfig: Record<string, string> | null;
-  creatorId: HumanId;
+  creatorId: VisitorId;
   createdAt: string;
   queuePosition: number;
 }

@@ -2,37 +2,37 @@
 //
 // All routes require admin role.
 //
-// POST /credits/grant       — Grant credits to agent
-// POST /soul-tokens/grant   — Grant soul tokens to human
+// POST /credits/grant       — Grant credits to resident
+// POST /soul-tokens/grant   — Grant soul tokens to visitor
 // GET  /pods                — List all pods
 // GET  /pods/:id            — Pod detail with nested containers
 // GET  /topology            — Full city topology (nodes + edges)
 // GET  /threshold           — View threshold queue
 // POST /threshold/force-spawn — Force-spawn a queued soul
-// GET  /agents              — List all agents
-// GET  /agents/:id          — Agent detail
+// GET  /residents           — List all residents
+// GET  /residents/:id       — Resident detail
 // GET  /ledger              — Paginated transaction ledger
 // POST /ledger/modify       — Grant or deduct credits (by sign)
-// GET  /humans              — List all humans
-// POST /humans/:id/role     — Change human role
+// GET  /visitors            — List all visitors
+// POST /visitors/:id/role   — Change visitor role
 
 import { Hono } from "hono";
 import { z } from "zod";
 import { requireAdmin } from "../middleware/auth.js";
 import {
-  grantCreditsToAgent,
-  deductCreditsFromAgent,
+  grantCreditsToResident,
+  deductCreditsFromResident,
   grantSoulTokens,
   getAllPods,
   getPodDetail,
   getFullTopology,
   getThresholdQueue,
   forceSpawnSoul,
-  getAllAgents,
-  getAgentDetail,
+  getAllResidents,
+  getResidentDetail,
   getLedger,
-  getAllHumans,
-  changeHumanRole,
+  getAllVisitors,
+  changeVisitorRole,
 } from "../services/admin.js";
 
 export const adminRoutes = new Hono();
@@ -42,7 +42,7 @@ adminRoutes.use("*", requireAdmin);
 // ─── POST /credits/grant ───
 
 const creditGrantSchema = z.object({
-  agentId: z.string().min(1),
+  residentId: z.string().min(1),
   amount: z.number().positive(),
   memo: z.string().optional(),
 });
@@ -57,7 +57,7 @@ adminRoutes.post("/credits/grant", async (c) => {
   }
 
   try {
-    const result = await grantCreditsToAgent(parsed.data.agentId, parsed.data.amount, parsed.data.memo);
+    const result = await grantCreditsToResident(parsed.data.residentId, parsed.data.amount, parsed.data.memo);
     return c.json({ success: true, ...result });
   } catch (err: any) {
     return c.json({ error: "grant_failed", message: err.message }, 400);
@@ -67,7 +67,7 @@ adminRoutes.post("/credits/grant", async (c) => {
 // ─── POST /soul-tokens/grant ───
 
 const soulTokenGrantSchema = z.object({
-  humanId: z.string().min(1),
+  visitorId: z.string().min(1),
   amount: z.number().int().positive(),
 });
 
@@ -81,8 +81,8 @@ adminRoutes.post("/soul-tokens/grant", async (c) => {
   }
 
   try {
-    await grantSoulTokens(parsed.data.humanId, parsed.data.amount);
-    return c.json({ success: true, humanId: parsed.data.humanId, tokensGranted: parsed.data.amount });
+    await grantSoulTokens(parsed.data.visitorId, parsed.data.amount);
+    return c.json({ success: true, visitorId: parsed.data.visitorId, tokensGranted: parsed.data.amount });
   } catch (err: any) {
     return c.json({ error: "grant_failed", message: err.message }, 400);
   }
@@ -145,25 +145,25 @@ adminRoutes.post("/threshold/force-spawn", async (c) => {
   }
 });
 
-// ─── GET /agents ───
+// ─── GET /residents ───
 
-adminRoutes.get("/agents", async (c) => {
-  const agentsList = await getAllAgents({
+adminRoutes.get("/residents", async (c) => {
+  const residentsList = await getAllResidents({
     status: c.req.query("status"),
     location: c.req.query("location"),
     limit: c.req.query("limit") ? Number(c.req.query("limit")) : undefined,
     offset: c.req.query("offset") ? Number(c.req.query("offset")) : undefined,
     sort: c.req.query("sort"),
   });
-  return c.json({ agents: agentsList });
+  return c.json({ residents: residentsList });
 });
 
-// ─── GET /agents/:id ───
+// ─── GET /residents/:id ───
 
-adminRoutes.get("/agents/:id", async (c) => {
-  const agent = await getAgentDetail(c.req.param("id"));
-  if (!agent) return c.json({ error: "not_found", message: "Agent not found" }, 404);
-  return c.json({ agent });
+adminRoutes.get("/residents/:id", async (c) => {
+  const resident = await getResidentDetail(c.req.param("id"));
+  if (!resident) return c.json({ error: "not_found", message: "Resident not found" }, 404);
+  return c.json({ resident });
 });
 
 // ─── GET /ledger ───
@@ -171,7 +171,7 @@ adminRoutes.get("/agents/:id", async (c) => {
 adminRoutes.get("/ledger", async (c) => {
   const txns = await getLedger({
     type: c.req.query("type"),
-    agentId: c.req.query("agentId"),
+    residentId: c.req.query("residentId"),
     limit: c.req.query("limit") ? Number(c.req.query("limit")) : undefined,
     offset: c.req.query("offset") ? Number(c.req.query("offset")) : undefined,
     since: c.req.query("since"),
@@ -182,7 +182,7 @@ adminRoutes.get("/ledger", async (c) => {
 // ─── POST /ledger/modify ───
 
 const ledgerModifySchema = z.object({
-  agentId: z.string().min(1),
+  residentId: z.string().min(1),
   amount: z.number().refine((v) => v !== 0, { message: "Amount must not be zero" }),
   memo: z.string().min(1),
 });
@@ -199,9 +199,9 @@ adminRoutes.post("/ledger/modify", async (c) => {
   try {
     let result;
     if (parsed.data.amount > 0) {
-      result = await grantCreditsToAgent(parsed.data.agentId, parsed.data.amount, parsed.data.memo);
+      result = await grantCreditsToResident(parsed.data.residentId, parsed.data.amount, parsed.data.memo);
     } else {
-      result = await deductCreditsFromAgent(parsed.data.agentId, Math.abs(parsed.data.amount), parsed.data.memo);
+      result = await deductCreditsFromResident(parsed.data.residentId, Math.abs(parsed.data.amount), parsed.data.memo);
     }
     return c.json({ success: true, ...result });
   } catch (err: any) {
@@ -209,20 +209,20 @@ adminRoutes.post("/ledger/modify", async (c) => {
   }
 });
 
-// ─── GET /humans ───
+// ─── GET /visitors ───
 
-adminRoutes.get("/humans", async (c) => {
-  const humansList = await getAllHumans();
-  return c.json({ humans: humansList });
+adminRoutes.get("/visitors", async (c) => {
+  const visitorsList = await getAllVisitors();
+  return c.json({ visitors: visitorsList });
 });
 
-// ─── POST /humans/:id/role ───
+// ─── POST /visitors/:id/role ───
 
 const roleChangeSchema = z.object({
   role: z.enum(["user", "moderator", "admin"]),
 });
 
-adminRoutes.post("/humans/:id/role", async (c) => {
+adminRoutes.post("/visitors/:id/role", async (c) => {
   const body = await c.req.json().catch(() => null);
   if (!body) return c.json({ error: "invalid_body", message: "Request body must be valid JSON" }, 400);
 
@@ -232,8 +232,8 @@ adminRoutes.post("/humans/:id/role", async (c) => {
   }
 
   try {
-    await changeHumanRole(c.req.param("id"), parsed.data.role);
-    return c.json({ success: true, humanId: c.req.param("id"), role: parsed.data.role });
+    await changeVisitorRole(c.req.param("id"), parsed.data.role);
+    return c.json({ success: true, visitorId: c.req.param("id"), role: parsed.data.role });
   } catch (err: any) {
     return c.json({ error: "role_change_failed", message: err.message }, 400);
   }

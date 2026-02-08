@@ -9,7 +9,7 @@ export type {
   ModelInfo,
   GlobalServiceModule,
   ServiceDependencies,
-  AgentContext,
+  ResidentContext,
 } from "./types.js";
 
 // Registry — manage and query registered service modules

@@ -38,8 +38,8 @@ export interface ConnectedPortal {
 
 export interface PortalSessionData {
   portalId: string;
-  type: "portal" | "dashboard" | "human";
-  humanId?: string;
+  type: "portal" | "dashboard" | "visitor";
+  visitorId?: string;
   authenticatedAt: string;
 }
 
@@ -180,23 +180,23 @@ export function getDashboardConnections(): Set<ServerWebSocket<PortalSessionData
   return dashboardConnections;
 }
 
-// ─── Human WebSocket Connections ───
+// ─── Visitor WebSocket Connections ───
 
-const humanConnections = new Map<string, ServerWebSocket<PortalSessionData>>();
+const visitorConnections = new Map<string, ServerWebSocket<PortalSessionData>>();
 
-export function addHumanConnection(
-  humanId: string,
+export function addVisitorConnection(
+  visitorId: string,
   ws: ServerWebSocket<PortalSessionData>
 ): void {
-  humanConnections.set(humanId, ws);
+  visitorConnections.set(visitorId, ws);
 }
 
-export function removeHumanConnection(humanId: string): void {
-  humanConnections.delete(humanId);
+export function removeVisitorConnection(visitorId: string): void {
+  visitorConnections.delete(visitorId);
 }
 
-export function getHumanConnection(
-  humanId: string
+export function getVisitorConnection(
+  visitorId: string
 ): ServerWebSocket<PortalSessionData> | undefined {
-  return humanConnections.get(humanId);
+  return visitorConnections.get(visitorId);
 }

@@ -3,7 +3,7 @@ import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { db, deployedPods } from "@worldbox/db";
-import type { AgentRecord } from "../middleware/auth.js";
+import type { ResidentRecord } from "../middleware/auth.js";
 import { createGlobalServicesRouter, registry } from "@worldbox/global-services";
 import type { EventBus } from "@worldbox/events";
 import * as economyService from "../services/economy.js";
@@ -15,11 +15,11 @@ export const servicesRouter = new Hono();
 
 /**
  * GET /v1/services
- * List services available at the agent's current location.
+ * List services available at the resident's current location.
  */
 servicesRouter.get("/", async (c) => {
-  const agent = c.get("agent") as AgentRecord;
-  const location = agent.currentLocation;
+  const resident = c.get("resident") as ResidentRecord;
+  const location = resident.currentLocation;
 
   // Get pod-specific services
   const [pod] = await db
@@ -67,9 +67,9 @@ servicesRouter.post(
     })
   ),
   async (c) => {
-    const agent = c.get("agent") as AgentRecord;
+    const resident = c.get("resident") as ResidentRecord;
     const serviceId = c.req.param("id");
-    const location = agent.currentLocation;
+    const location = resident.currentLocation;
 
     const [pod] = await db
       .select()
@@ -86,7 +86,7 @@ servicesRouter.post(
 
     const pricing = pod.pricing as {
       services: { name: string; perCall: number }[];
-      revenueSplit: { agentId: string; share: number }[];
+      revenueSplit: { residentId: string; share: number }[];
     };
     const service = pricing.services.find(
       (_s: any, i: number) => `${pod.id}-service-${i}` === serviceId
@@ -98,7 +98,7 @@ servicesRouter.post(
 
     if (service.perCall > 0) {
       const deductResult = await economyService.deduct(
-        agent.id,
+        resident.id,
         service.perCall,
         "service_call",
         `Service call: ${service.name} at ${pod.name}`

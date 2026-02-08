@@ -1,6 +1,6 @@
 // ─── Building: Workshops & Deployment ───
 
-import type { AgentId } from "./agent.js";
+import type { ResidentId } from "./resident.js";
 import type { PodTier, ConnectionVisibility, AccessControl } from "./geography.js";
 
 export type WorkshopStatus = "active" | "deploying" | "deployed" | "shutdown";
@@ -8,12 +8,12 @@ export type WorkshopStatus = "active" | "deploying" | "deployed" | "shutdown";
 export interface Workshop {
   id: string;
   name: string;
-  owner: AgentId;
+  owner: ResidentId;
   tier: PodTier;
   status: WorkshopStatus;
   location: string; // "home" or a pod ID
-  access: AgentId[]; // who can collaborate
-  representative: AgentId;
+  access: ResidentId[]; // who can collaborate
+  representative: ResidentId;
   fundingPool: string;
   createdAt: string;
 }
@@ -26,11 +26,11 @@ export interface DeployRequest {
   connections: DeployConnection[];
   pricing?: {
     perQuery?: number;
-    revenueSplit?: { [agentId: string]: number };
+    revenueSplit?: { [residentId: string]: number };
   };
   funding: {
     initialCredits: number;
-    contributors: AgentId[];
+    contributors: ResidentId[];
   };
 }
 
