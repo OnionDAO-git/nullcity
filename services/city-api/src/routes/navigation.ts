@@ -1,12 +1,14 @@
 import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db, residents, residentLocations, deployedPods } from "@worldbox/db";
 import type { ResidentRecord } from "../middleware/auth.js";
 import { EventBus, SUBJECTS } from "@worldbox/events";
 import type { ResidentMovedEvent } from "@worldbox/types";
 import * as geographyService from "../services/geography.js";
+import * as residentCache from "../cache/resident-cache.js";
+import { handleResidentMoved as wsHandleResidentMoved } from "../websocket/resident-ws.js";
 
 let eventBus: EventBus | null = null;
 
@@ -74,44 +76,38 @@ navigation.post(
 
     const previousLocation = resident.currentLocation;
 
-    // Update resident location in DB
-    await db
-      .update(residents)
-      .set({ currentLocation: target })
-      .where(eq(residents.id, resident.id));
-
-    // Update location tracking
-    await db
-      .insert(residentLocations)
-      .values({ residentId: resident.id, location: target })
-      .onConflictDoUpdate({
-        target: residentLocations.residentId,
-        set: { location: target, enteredAt: new Date() },
-      });
-
-    // Add new location to known locations if not already known
+    // Build updated known locations/exits for a single combined UPDATE
     const knownLocations = resident.knownLocations ?? [];
-    if (!knownLocations.includes(target)) {
-      await db
+    const knownExits = resident.knownExits ?? [];
+    const newKnownLocations = knownLocations.includes(target)
+      ? knownLocations
+      : [...knownLocations, target];
+    const newKnownExits =
+      exitId !== "home" && exitId !== "commons" && !knownExits.includes(exitId)
+        ? [...knownExits, exitId]
+        : knownExits;
+
+    // Single combined UPDATE for residents + parallel upsert for location tracking
+    await Promise.all([
+      db
         .update(residents)
         .set({
-          knownLocations: [...knownLocations, target],
+          currentLocation: target,
+          knownLocations: newKnownLocations,
+          knownExits: newKnownExits,
         })
-        .where(eq(residents.id, resident.id));
-    }
+        .where(eq(residents.id, resident.id)),
+      db
+        .insert(residentLocations)
+        .values({ residentId: resident.id, location: target })
+        .onConflictDoUpdate({
+          target: residentLocations.residentId,
+          set: { location: target, enteredAt: new Date() },
+        }),
+    ]);
 
-    // Add exit to known exits if not already known
-    if (exitId !== "home" && exitId !== "commons") {
-      const knownExits = resident.knownExits ?? [];
-      if (!knownExits.includes(exitId)) {
-        await db
-          .update(residents)
-          .set({
-            knownExits: [...knownExits, exitId],
-          })
-          .where(eq(residents.id, resident.id));
-      }
-    }
+    // Update auth cache with new location
+    residentCache.updateLocation(resident.id, target, newKnownLocations, newKnownExits);
 
     // Publish movement event
     if (eventBus) {
@@ -124,12 +120,11 @@ navigation.post(
       } satisfies ResidentMovedEvent);
     }
 
+    // Re-subscribe the resident's WebSocket to new location events
+    wsHandleResidentMoved(resident.id, target);
+
     // Build new location info
-    const updatedKnownExits = resident.knownExits ?? [];
-    if (exitId !== "home" && exitId !== "commons" && !updatedKnownExits.includes(exitId)) {
-      updatedKnownExits.push(exitId);
-    }
-    const locationInfo = await buildLocationInfo(target, resident.id, updatedKnownExits);
+    const locationInfo = await buildLocationInfo(target, resident.id, newKnownExits);
 
     return c.json({
       success: true,
@@ -197,16 +192,20 @@ async function buildLocationInfo(
   knownExits: string[]
 ) {
   const visibleExits = geographyService.getExits(location, residentId, knownExits);
-  const residentsPresent = await geographyService.getResidentsAtLocation(location);
-  const services = await getServicesAtLocation(location);
 
-  // Try to find the pod for this location
-  let podInfo: any = null;
-  const [pod] = await db
-    .select()
-    .from(deployedPods)
-    .where(eq(deployedPods.id, location))
-    .limit(1);
+  const [residentsPresent, pod] = await Promise.all([
+    geographyService.getResidentsAtLocation(location),
+    db.select().from(deployedPods).where(eq(deployedPods.id, location)).limit(1).then(rows => rows[0] ?? null),
+  ]);
+
+  // Derive services from the pod pricing (no extra query needed)
+  const services = pod?.pricing
+    ? ((pod.pricing as { services: { name: string; perCall: number }[] }).services ?? []).map((s, i) => ({
+        id: `${location}-service-${i}`,
+        name: s.name,
+        perCall: s.perCall,
+      }))
+    : [];
 
   return {
     id: location,

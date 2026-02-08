@@ -16,29 +16,12 @@ const identity = new Hono();
 identity.get("/", async (c) => {
   const resident = c.get("resident") as ResidentRecord;
 
-  // Fetch achievements
-  const residentAchievements = await db
-    .select()
-    .from(achievements)
-    .where(eq(achievements.residentId, resident.id));
-
-  // Fetch children
-  const children = await db
-    .select({ childId: residentChildren.childId })
-    .from(residentChildren)
-    .where(eq(residentChildren.parentId, resident.id));
-
-  // Fetch owned pods
-  const ownedPods = await db
-    .select({ id: deployedPods.id })
-    .from(deployedPods)
-    .where(eq(deployedPods.owner, resident.id));
-
-  // Fetch representative-of pods
-  const repPods = await db
-    .select({ id: deployedPods.id })
-    .from(deployedPods)
-    .where(eq(deployedPods.representative, resident.id));
+  const [residentAchievements, children, ownedPods, repPods] = await Promise.all([
+    db.select().from(achievements).where(eq(achievements.residentId, resident.id)),
+    db.select({ childId: residentChildren.childId }).from(residentChildren).where(eq(residentChildren.parentId, resident.id)),
+    db.select({ id: deployedPods.id }).from(deployedPods).where(eq(deployedPods.owner, resident.id)),
+    db.select({ id: deployedPods.id }).from(deployedPods).where(eq(deployedPods.representative, resident.id)),
+  ]);
 
   return c.json({
     passport: {

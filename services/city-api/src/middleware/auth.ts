@@ -1,6 +1,6 @@
 import type { Context, Next } from "hono";
-import { eq } from "drizzle-orm";
-import { db, residents } from "@worldbox/db";
+import { residents } from "@worldbox/db";
+import * as residentCache from "../cache/resident-cache.js";
 
 /**
  * Resident record attached to context after authentication.
@@ -10,8 +10,8 @@ export type ResidentRecord = typeof residents.$inferSelect;
 
 /**
  * Auth middleware: extracts Bearer token from Authorization header,
- * looks up resident in DB by apiToken, checks resident is alive,
- * and attaches the resident record to the Hono context.
+ * looks up resident via in-memory cache (30s TTL, falls through to DB on miss),
+ * checks resident is alive, and attaches the resident record to the Hono context.
  *
  * Returns 401 if no token or resident not found.
  * Returns 403 if resident is dead.
@@ -33,11 +33,7 @@ export async function authMiddleware(c: Context, next: Next) {
     );
   }
 
-  const [resident] = await db
-    .select()
-    .from(residents)
-    .where(eq(residents.apiToken, token))
-    .limit(1);
+  const resident = await residentCache.getByToken(token);
 
   if (!resident) {
     return c.json(
