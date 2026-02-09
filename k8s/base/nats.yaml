@@ -22,6 +22,24 @@ spec:
   selector:
     app.kubernetes.io/name: nats
 ---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nats-config
+  namespace: null-city-core
+  labels:
+    app.kubernetes.io/name: nats
+    app.kubernetes.io/part-of: null-city
+    app.kubernetes.io/component: messaging
+data:
+  nats.conf: |
+    listen: 0.0.0.0:4222
+    http: 0.0.0.0:8222
+    max_payload: 1048576
+    jetstream {
+      store_dir: /data
+    }
+---
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -48,10 +66,8 @@ spec:
         - name: nats
           image: nats:2-alpine
           args:
-            - "--jetstream"
-            - "--store_dir=/data"
-            - "--max_payload=1048576"
-            - "--http_port=8222"
+            - "-c"
+            - "/etc/nats/nats.conf"
           ports:
             - containerPort: 4222
               name: client
@@ -60,6 +76,9 @@ spec:
           volumeMounts:
             - name: nats-data
               mountPath: /data
+            - name: nats-config
+              mountPath: /etc/nats
+              readOnly: true
           resources:
             requests:
               cpu: 250m
@@ -81,6 +100,10 @@ spec:
             initialDelaySeconds: 10
             periodSeconds: 10
             timeoutSeconds: 3
+      volumes:
+        - name: nats-config
+          configMap:
+            name: nats-config
   volumeClaimTemplates:
     - metadata:
         name: nats-data
@@ -113,21 +136,22 @@ spec:
             - -c
             - |
               echo "Waiting for NATS to be ready..."
-              until nats -s nats://nats.null-city-core.svc.cluster.local:4222 server ping 2>/dev/null; do
+              until wget -q -O- http://nats.null-city-core.svc.cluster.local:8222/healthz 2>/dev/null; do
                 echo "NATS not ready, retrying in 2s..."
                 sleep 2
               done
               echo "NATS is ready. Creating CITY_EVENTS stream..."
               nats -s nats://nats.null-city-core.svc.cluster.local:4222 stream add CITY_EVENTS \
+                --defaults \
                 --subjects "city.>" \
                 --retention limits \
-                --max-msgs -1 \
-                --max-bytes -1 \
+                --max-msgs=-1 \
+                --max-bytes=-1 \
                 --max-age 24h \
                 --storage file \
                 --replicas 1 \
                 --discard old \
-                --max-msg-size -1 \
+                --max-msg-size=-1 \
                 --dupe-window 2m \
                 --no-allow-rollup \
                 --deny-delete \

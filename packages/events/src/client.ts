@@ -4,6 +4,8 @@ import {
   type JetStreamClient,
   type JetStreamManager,
   StringCodec,
+  DeliverPolicy,
+  AckPolicy,
 } from "nats";
 import type { NullCityEvent } from "@worldbox/types";
 import { SUBJECTS, type Subject } from "./subjects.js";
@@ -71,7 +73,23 @@ export class EventBus {
     handler: (event: T) => Promise<void> | void,
     options?: { durable?: string; deliver?: "all" | "last" | "new" }
   ): Promise<{ unsubscribe: () => void }> {
-    if (!this.js) throw new Error("Not connected to NATS");
+    if (!this.js || !this.jsm) throw new Error("Not connected to NATS");
+
+    // Ensure the durable consumer exists (create or update)
+    if (options?.durable) {
+      const deliverPolicy = options.deliver === "all"
+        ? DeliverPolicy.All
+        : options.deliver === "last"
+        ? DeliverPolicy.Last
+        : DeliverPolicy.New;
+
+      await this.jsm.consumers.add("CITY_EVENTS", {
+        durable_name: options.durable,
+        filter_subject: subject,
+        deliver_policy: deliverPolicy,
+        ack_policy: AckPolicy.Explicit,
+      });
+    }
 
     const consumer = await this.js.consumers.get("CITY_EVENTS", options?.durable);
     const messages = await consumer.consume();

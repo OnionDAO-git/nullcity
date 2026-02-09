@@ -8,12 +8,13 @@ import {
   getProviderForModel,
   listModels,
   MODEL_CATALOG,
+  DEFAULT_MODEL,
 } from "./providers/index.js";
 
 // ─── Zod Schemas ───
 
 const completeRequestSchema = z.object({
-  model: z.string().min(1),
+  model: z.string().min(1).default(DEFAULT_MODEL),
   messages: z
     .array(
       z.object({
@@ -32,7 +33,7 @@ const completeRequestSchema = z.object({
 });
 
 const estimateRequestSchema = z.object({
-  model: z.string().min(1),
+  model: z.string().min(1).default(DEFAULT_MODEL),
   messages: z
     .array(
       z.object({

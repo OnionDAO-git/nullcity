@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@kubernetes/client-node": "^0.21.0",
+    "drizzle-orm": "^0.38.0",
     "@worldbox/types": "workspace:*",
     "@worldbox/db": "workspace:*",
     "@worldbox/events": "workspace:*"

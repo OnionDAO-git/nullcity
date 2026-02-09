@@ -26,7 +26,7 @@ echo "[1/6] Creating namespaces..."
 kubectl apply -f "$K8S_DIR/base/namespaces.yaml"
 
 echo "[2/6] Installing CRDs..."
-kubectl apply -f "$K8S_DIR/crds/agentpassport.yaml"
+kubectl apply -f "$K8S_DIR/crds/residentpassport.yaml"
 kubectl apply -f "$K8S_DIR/crds/deployedpod.yaml"
 kubectl apply -f "$K8S_DIR/crds/creditpool.yaml"
 

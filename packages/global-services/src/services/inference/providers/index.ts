@@ -1,5 +1,6 @@
 import { anthropicProvider } from "./anthropic.js";
 import { openaiProvider } from "./openai.js";
+import { localProvider } from "./local.js";
 
 // ─── Types ───
 
@@ -42,7 +43,10 @@ export interface ModelCatalogEntry {
   outputCostPer1M: number; // credits per 1M output tokens
 }
 
+export const DEFAULT_MODEL = "hermes-4.3-36b@q8_0";
+
 export const MODEL_CATALOG: ModelCatalogEntry[] = [
+  { id: "hermes-4.3-36b@q8_0", provider: "local", inputCostPer1M: 1, outputCostPer1M: 3 },
   { id: "claude-3-haiku", provider: "anthropic", inputCostPer1M: 2, outputCostPer1M: 10 },
   { id: "claude-sonnet-4-5", provider: "anthropic", inputCostPer1M: 30, outputCostPer1M: 150 },
   { id: "claude-opus-4", provider: "anthropic", inputCostPer1M: 150, outputCostPer1M: 750 },
@@ -55,6 +59,7 @@ export const MODEL_CATALOG: ModelCatalogEntry[] = [
 const providers: Record<string, Provider> = {
   anthropic: anthropicProvider,
   openai: openaiProvider,
+  local: localProvider,
 };
 
 /**

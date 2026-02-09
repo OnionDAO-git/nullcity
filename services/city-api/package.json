@@ -12,6 +12,7 @@
     "hono": "^4.0.0",
     "@hono/zod-validator": "^0.4.0",
     "zod": "^3.22.0",
+    "drizzle-orm": "^0.38.0",
     "@worldbox/types": "workspace:*",
     "@worldbox/db": "workspace:*",
     "@worldbox/events": "workspace:*",
