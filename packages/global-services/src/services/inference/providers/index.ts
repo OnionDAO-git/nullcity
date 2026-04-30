@@ -43,16 +43,45 @@ export interface ModelCatalogEntry {
   outputCostPer1M: number; // credits per 1M output tokens
 }
 
-export const DEFAULT_MODEL = "hermes-4.3-36b@q8_0";
+export const DEFAULT_LOCAL_MODEL = "hermes-4.3-36b@q8_0";
 
-export const MODEL_CATALOG: ModelCatalogEntry[] = [
-  { id: "hermes-4.3-36b@q8_0", provider: "local", inputCostPer1M: 1, outputCostPer1M: 3 },
+const BASE_MODEL_CATALOG: ModelCatalogEntry[] = [
+  { id: DEFAULT_LOCAL_MODEL, provider: "local", inputCostPer1M: 1, outputCostPer1M: 3 },
   { id: "claude-3-haiku", provider: "anthropic", inputCostPer1M: 2, outputCostPer1M: 10 },
   { id: "claude-sonnet-4-5", provider: "anthropic", inputCostPer1M: 30, outputCostPer1M: 150 },
   { id: "claude-opus-4", provider: "anthropic", inputCostPer1M: 150, outputCostPer1M: 750 },
   { id: "gpt-4o-mini", provider: "openai", inputCostPer1M: 1.5, outputCostPer1M: 6 },
   { id: "gpt-4o", provider: "openai", inputCostPer1M: 25, outputCostPer1M: 100 },
 ];
+
+export function getConfiguredLocalModel(): string {
+  const localModel = process.env.LOCAL_INFERENCE_MODEL?.trim();
+  if (localModel) return localModel;
+
+  const inferenceModel = process.env.INFERENCE_MODEL?.trim();
+  if (process.env.LOCAL_INFERENCE_URL && inferenceModel) return inferenceModel;
+
+  return DEFAULT_LOCAL_MODEL;
+}
+
+export function buildModelCatalog(localModelId = getConfiguredLocalModel()): ModelCatalogEntry[] {
+  const catalog = [...BASE_MODEL_CATALOG];
+  const normalizedLocalModel = localModelId.trim() || DEFAULT_LOCAL_MODEL;
+
+  if (!catalog.some((model) => model.id === normalizedLocalModel)) {
+    catalog.unshift({
+      id: normalizedLocalModel,
+      provider: "local",
+      inputCostPer1M: 1,
+      outputCostPer1M: 3,
+    });
+  }
+
+  return catalog;
+}
+
+export const MODEL_CATALOG: ModelCatalogEntry[] = buildModelCatalog();
+export const DEFAULT_MODEL = process.env.INFERENCE_MODEL?.trim() || getConfiguredLocalModel();
 
 // ─── Provider Registry ───
 

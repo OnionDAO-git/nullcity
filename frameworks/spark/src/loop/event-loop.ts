@@ -10,23 +10,34 @@ import { createBoredomState, tickBoredom } from "../inner-life/boredom.js";
 import { createBackgroundState, tickThoughts } from "../inner-life/background.js";
 import { createPeerGraph } from "../identity/peer-graph.js";
 import { gatherPercepts } from "./percept-stream.js";
-import { deliberate } from "./deliberation.js";
+import { applyActionCooldowns, deliberate } from "./deliberation.js";
 import { executeAction } from "./action-executor.js";
+import type { SelfModel } from "../identity/self-model.js";
+import {
+  buildRoomReplyMessages,
+  selectMessageToAnswer,
+  type RoomMessage,
+} from "./room-chat.js";
 
 export async function startEventLoop(
   city: CityClient,
   honcho: HonchoMemory,
   caddr: CaddrClient,
+  selfModel: SelfModel,
 ): Promise<void> {
   let emotion = createEmotionalState();
   let boredom = createBoredomState();
   let background = createBackgroundState();
   let peerGraph = createPeerGraph();
   let tickCount = 0;
+  let lastSocializeTick: number | null = null;
+  const socialCooldownTicks = 6;
 
   // Room tracking for honcho sessions
   let lastLocation: string | null = null;
   let currentRoomSessionId: string | null = null;
+  let roomHistoryInitialized = false;
+  const seenRoomMessageIds = new Set<string>();
 
   console.log(`[spark] Starting event loop (tick interval: ${CONFIG.TICK_INTERVAL_MS}ms)`);
 
@@ -54,11 +65,103 @@ export async function startEventLoop(
       const topNeed = getTopNeed(needs);
 
       // 3. Deliberate
-      const action = deliberate(needs, emotion, boredom, percepts);
+      let roomMessages: RoomMessage[] = [];
+      try {
+        roomMessages = (await city.getMessages(30)).messages as RoomMessage[];
+      } catch (err) {
+        console.error("[spark] Failed to fetch room messages:", err);
+      }
+
+      let targetMessage: RoomMessage | null = null;
+      if (!roomHistoryInitialized) {
+        for (const message of roomMessages) seenRoomMessageIds.add(message.id);
+        roomHistoryInitialized = true;
+      } else {
+        targetMessage = selectMessageToAnswer(roomMessages, CONFIG.RESIDENT_ID, seenRoomMessageIds);
+      }
+
+      let action = applyActionCooldowns(deliberate(needs, emotion, boredom, percepts), {
+        tickCount,
+        lastSocializeTick,
+        socialCooldownTicks,
+      });
+      let targetPeerId: string | null = null;
+      let memoryContext = "";
+
+      if (targetMessage) {
+        seenRoomMessageIds.add(targetMessage.id);
+
+        try {
+          targetPeerId = await honcho.ensurePeer(targetMessage.from, {
+            first_contact: "room_chat",
+            location: currentLocationFromPercepts(percepts),
+          });
+          memoryContext = await honcho.chatAboutPeer(
+            targetPeerId,
+            `What should ${selfModel.name} know before replying to ${targetMessage.from}? Answer in one sentence.`,
+            "minimal",
+          );
+        } catch (err) {
+          console.error("[spark] Failed to fetch Honcho context for room reply:", err);
+        }
+
+        const locationPercept = percepts.find((p) => p.type === "location");
+        const locationData = (locationPercept?.data as any) ?? {};
+        action = {
+          type: "reply_room_chat",
+          priority: 6,
+          params: {
+            targetMessageId: targetMessage.id,
+            messages: buildRoomReplyMessages({
+              residentId: CONFIG.RESIDENT_ID,
+              soul: selfModel,
+              locationName: locationData.name ?? locationData.id ?? "Null City",
+              locationDescription: locationData.description ?? "",
+              recentMessages: roomMessages,
+              target: targetMessage,
+              memoryContext,
+            }),
+          },
+        };
+      }
+
       console.log(`[spark] Action: ${action.type} (priority: ${action.priority}, top need: ${topNeed ?? "none"})`);
 
       // 4. Act
       const result = await executeAction(city, action);
+      if (!result.success) {
+        console.error(`[spark] Action ${action.type} failed: ${result.error ?? "unknown error"}`);
+      }
+      if (result.success && action.type === "socialize") {
+        lastSocializeTick = tickCount;
+      }
+
+      if (targetMessage && currentRoomSessionId) {
+        try {
+          if (!targetPeerId) {
+            targetPeerId = await honcho.ensurePeer(targetMessage.from, {
+              first_contact: "room_chat",
+            });
+          }
+          const selfPeerId = await honcho.ensurePeer(CONFIG.RESIDENT_ID, {
+            type: "resident_self",
+          });
+          await honcho.linkPeers(currentRoomSessionId, [targetPeerId, selfPeerId]);
+          await honcho.recordMessage(currentRoomSessionId, targetPeerId, targetMessage.content, {
+            type: "room_chat_inbound",
+            city_message_id: targetMessage.id,
+            from: targetMessage.from,
+          });
+          if (result.success && (result.data as any)?.reply) {
+            await honcho.recordMessage(currentRoomSessionId, selfPeerId, (result.data as any).reply, {
+              type: "room_chat_reply",
+              in_reply_to: targetMessage.id,
+            });
+          }
+        } catch (err) {
+          console.error("[spark] Failed to record room chat memory:", err);
+        }
+      }
 
       // 5. Update inner state
       const hadNovelEvent = result.success && action.type !== "observe";
@@ -131,4 +234,9 @@ export async function startEventLoop(
 
   // Then run on interval
   setInterval(tick, CONFIG.TICK_INTERVAL_MS);
+}
+
+function currentLocationFromPercepts(percepts: { type: string; data: unknown }[]): string | undefined {
+  const locationPercept = percepts.find((p) => p.type === "location");
+  return (locationPercept?.data as any)?.id;
 }

@@ -11,6 +11,12 @@ export interface Action {
   priority: number;
 }
 
+export interface ActionCooldownContext {
+  tickCount: number;
+  lastSocializeTick: number | null;
+  socialCooldownTicks: number;
+}
+
 /**
  * Deliberate on what action to take given current needs, emotions, and perceptions.
  */
@@ -47,4 +53,19 @@ export function deliberate(
 
   // Default: observe
   return { type: "observe", params: {}, priority: 1 };
+}
+
+export function applyActionCooldowns(
+  action: Action,
+  context: ActionCooldownContext
+): Action {
+  if (
+    action.type === "socialize" &&
+    context.lastSocializeTick !== null &&
+    context.tickCount - context.lastSocializeTick < context.socialCooldownTicks
+  ) {
+    return { type: "observe", params: { reason: "social_cooldown" }, priority: 1 };
+  }
+
+  return action;
 }

@@ -33,6 +33,7 @@ import {
   updateVisitorLocation,
   type VisitorProfile,
 } from "../services/visitor.js";
+import { updateVisitorConnectionLocation } from "../services/portal.js";
 
 export const visitorPortalRoutes = new Hono();
 
@@ -230,6 +231,7 @@ visitorPortalRoutes.post("/location/move", async (c) => {
   if (exitId === "commons") {
     const oldLocation = visitor.currentLocation;
     await updateVisitorLocation(visitor.id, "null-city-commons");
+    updateVisitorConnectionLocation(visitor.id, "null-city-commons");
 
     const event: VisitorMovedEvent = {
       type: "visitor.moved",
@@ -282,6 +284,7 @@ visitorPortalRoutes.post("/location/move", async (c) => {
   }
 
   await updateVisitorLocation(visitor.id, destination);
+  updateVisitorConnectionLocation(visitor.id, destination);
 
   const event: VisitorMovedEvent = {
     type: "visitor.moved",

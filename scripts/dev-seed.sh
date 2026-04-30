@@ -17,7 +17,7 @@ echo ""
 
 # ─── Preflight ───
 
-echo "[1/6] Checking services..."
+echo "[1/8] Checking services..."
 if ! curl -sf "$API_URL/" > /dev/null 2>&1; then
   echo "ERROR: City API not responding at $API_URL"
   echo "       Start services first: ./scripts/dev-all.sh"
@@ -32,7 +32,7 @@ echo "       Services are up."
 
 # ─── Register Framework ───
 
-echo "[2/6] Registering Spark framework..."
+echo "[2/8] Registering Spark framework..."
 FRAMEWORK_RESULT=$(curl -s -X POST "$API_URL/v1/admin/frameworks" \
   -H "X-Admin-Token: $ADMIN_TOKEN" \
   -H "Content-Type: application/json" \
@@ -56,7 +56,7 @@ fi
 
 # ─── Register Visitor ───
 
-echo "[3/6] Creating admin visitor..."
+echo "[3/8] Creating admin visitor..."
 VISITOR_RESULT=$(curl -s -X POST "$PORTAL_URL/v1/visitors/register" \
   -H "Content-Type: application/json" \
   -d '{
@@ -87,7 +87,7 @@ fi
 
 # ─── Submit Soul ───
 
-echo "[4/6] Submitting test soul (Vera)..."
+echo "[4/8] Submitting test soul (Vera)..."
 
 # Check if Vera already exists
 EXISTING_VERA=$(kubectl -n null-city-core exec -i postgres-0 -- psql -U nullcity -d nullcity -t -A -c \
@@ -95,6 +95,8 @@ EXISTING_VERA=$(kubectl -n null-city-core exec -i postgres-0 -- psql -U nullcity
 
 if [ -n "$EXISTING_VERA" ]; then
   echo "       Vera is already alive ($EXISTING_VERA) — skipping soul creation."
+  echo "[5/8] Force-spawning Vera..."
+  echo "       Vera is already alive — skipping force spawn."
   RESIDENT_ID="$EXISTING_VERA"
 else
   SOUL_RESULT=$(curl -sf -X POST "$PORTAL_URL/v1/souls" \
@@ -117,7 +119,7 @@ else
 
   # ─── Force Spawn ───
 
-  echo "[5/6] Force-spawning Vera..."
+  echo "[5/8] Force-spawning Vera..."
   SPAWN_RESULT=$(curl -sf -X POST "$PORTAL_URL/v1/admin/threshold/force-spawn" \
     -H "Authorization: Bearer $VISITOR_TOKEN" \
     -H "Content-Type: application/json" \
@@ -129,9 +131,27 @@ fi
 
 # ─── Get Resident Token ───
 
-echo "[6/6] Fetching credentials..."
+echo "[6/8] Fetching credentials..."
 RESIDENT_TOKEN=$(kubectl -n null-city-core exec -i postgres-0 -- psql -U nullcity -d nullcity -t -A -c \
   "SELECT api_token FROM residents WHERE id = '$RESIDENT_ID';" 2>/dev/null)
+
+echo "[7/8] Moving Vera to the Commons..."
+if curl -sf -X POST "$API_URL/v1/location/move" \
+  -H "Authorization: Bearer $RESIDENT_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"exitId": "commons"}' >/dev/null; then
+  echo "       Vera is at the Commons."
+else
+  echo "       Could not move Vera automatically; she may already be there."
+fi
+
+echo "[8/8] Starting Spark runtime pod..."
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+"$SCRIPT_DIR/dev-spawn-resident.sh" "$RESIDENT_ID"
+
+RESIDENT_STATUS=$(kubectl -n null-city-core exec -i postgres-0 -- psql -U nullcity -d nullcity -t -A -F $'\t' -c \
+  "SELECT current_location, credits FROM residents WHERE id = '$RESIDENT_ID';" 2>/dev/null)
+IFS=$'\t' read -r RESIDENT_LOCATION RESIDENT_CREDITS <<<"$RESIDENT_STATUS"
 
 echo ""
 echo "=== Dev Seed Complete ==="
@@ -144,8 +164,8 @@ echo "│                                                             │"
 echo "│ Resident                                                    │"
 echo "│   Name:      Vera ($RESIDENT_ID)"
 echo "│   Token:     $RESIDENT_TOKEN"
-echo "│   Location:  null-city-housing/$RESIDENT_ID"
-echo "│   Credits:   50                                             │"
+echo "│   Location:  ${RESIDENT_LOCATION:-unknown}"
+echo "│   Credits:   ${RESIDENT_CREDITS:-unknown}"
 echo "└─────────────────────────────────────────────────────────────┘"
 echo ""
 echo "Try it out:"
@@ -153,11 +173,10 @@ echo ""
 echo "  # See Vera's identity"
 echo "  curl $API_URL/v1/me -H 'Authorization: Bearer $RESIDENT_TOKEN'"
 echo ""
-echo "  # Move Vera to the Commons"
-echo "  curl -X POST $API_URL/v1/location/move \\"
+echo "  # See Vera's current location"
+echo "  curl $API_URL/v1/location \\"
 echo "    -H 'Authorization: Bearer $RESIDENT_TOKEN' \\"
-echo "    -H 'Content-Type: application/json' \\"
-echo "    -d '{\"exitId\": \"commons\"}'"
+echo "    -H 'Content-Type: application/json'"
 echo ""
 echo "  # Whisper to Vera (as visitor, both must be at Commons)"
 echo "  curl -X POST $PORTAL_URL/v1/visitors/room/whisper \\"
@@ -165,6 +184,8 @@ echo "    -H 'Authorization: Bearer $VISITOR_TOKEN' \\"
 echo "    -H 'Content-Type: application/json' \\"
 echo "    -d '{\"residentId\": \"$RESIDENT_ID\", \"content\": \"Hello Vera!\"}'"
 echo ""
-echo "NOTE: Vera exists in the database but is not autonomously thinking."
-echo "      To run the Spark agent, you need ANTHROPIC_API_KEY or OPENAI_API_KEY."
+echo "Vera's Spark runtime pod is running in null-city-housing."
+echo "Follow logs:"
+echo ""
+echo "  kubectl -n null-city-housing logs -f $RESIDENT_ID"
 echo ""

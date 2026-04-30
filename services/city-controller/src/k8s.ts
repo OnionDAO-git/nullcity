@@ -20,20 +20,18 @@ export const k8sCustomApi = kc.makeApiClient(k8s.CustomObjectsApi);
  */
 export async function ensureNamespace(name: string): Promise<void> {
   try {
-    await k8sApi.readNamespace({ name });
+    await k8sApi.readNamespace(name);
     log.info(`Namespace ${name} already exists`);
   } catch (err: unknown) {
     const status = (err as { response?: { statusCode?: number } })?.response?.statusCode;
     if (status === 404) {
       log.info(`Creating namespace ${name}`);
       await k8sApi.createNamespace({
-        body: {
-          metadata: {
-            name,
-            labels: {
-              "app.kubernetes.io/managed-by": "city-controller",
-              "nullcity.io/zone": "true",
-            },
+        metadata: {
+          name,
+          labels: {
+            "app.kubernetes.io/managed-by": "city-controller",
+            "nullcity.io/zone": "true",
           },
         },
       });

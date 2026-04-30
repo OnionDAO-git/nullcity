@@ -164,9 +164,9 @@ export async function birthResident(
 
   // 2. Create K8s pod in housing namespace
   try {
-    await k8sApi.createNamespacedPod({
-      namespace: CONFIG.NAMESPACE_HOUSING,
-      body: {
+    await k8sApi.createNamespacedPod(
+      CONFIG.NAMESPACE_HOUSING,
+      {
         metadata: {
           name: residentId,
           namespace: CONFIG.NAMESPACE_HOUSING,
@@ -202,8 +202,8 @@ export async function birthResident(
             },
           ],
         },
-      },
-    });
+      }
+    );
     log.info(`K8s pod created for resident ${residentId} using framework ${framework.id}`);
   } catch (err) {
     log.error(`Failed to create K8s pod for resident ${residentId}`, {
@@ -494,13 +494,13 @@ export async function killResident(
 
   // 6. Delete K8s pod
   try {
-    await k8sApi.deleteNamespacedPod({
-      name: residentId,
-      namespace: CONFIG.NAMESPACE_HOUSING,
-      body: {
-        gracePeriodSeconds: 0,
-      },
-    });
+    await k8sApi.deleteNamespacedPod(
+      residentId,
+      CONFIG.NAMESPACE_HOUSING,
+      undefined,
+      undefined,
+      0
+    );
     log.info(`Deleted K8s pod for resident ${residentId}`);
   } catch (err) {
     const status = (err as { response?: { statusCode?: number } })?.response?.statusCode;

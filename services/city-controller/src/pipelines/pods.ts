@@ -100,11 +100,13 @@ async function shutdownPod(
 
   // 3. Delete K8s pod if it exists in the cluster
   try {
-    await k8sApi.deleteNamespacedPod({
-      name: pod.name,
-      namespace: pod.namespace,
-      body: { gracePeriodSeconds: 30 },
-    });
+    await k8sApi.deleteNamespacedPod(
+      pod.name,
+      pod.namespace,
+      undefined,
+      undefined,
+      30
+    );
     log.info(`Deleted K8s pod ${pod.name} in namespace ${pod.namespace}`);
   } catch (err) {
     const status = (err as { response?: { statusCode?: number } })?.response?.statusCode;
@@ -241,10 +243,7 @@ async function syncPodState(eventBus: EventBus): Promise<void> {
 
     for (const pod of dbRunningPods) {
       try {
-        await k8sApi.readNamespacedPod({
-          name: pod.name,
-          namespace: pod.namespace,
-        });
+        await k8sApi.readNamespacedPod(pod.name, pod.namespace);
       } catch (err) {
         const status = (err as { response?: { statusCode?: number } })?.response?.statusCode;
         if (status === 404) {

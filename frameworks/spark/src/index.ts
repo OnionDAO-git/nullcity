@@ -8,8 +8,8 @@ async function main() {
   console.log("[spark]  Spark Framework v0.1.0");
   console.log("[spark] ═══════════════════════════════════");
 
-  const { city, caddr, honcho } = await bootstrap();
-  await startEventLoop(city, honcho, caddr);
+  const { city, caddr, honcho, selfModel } = await bootstrap();
+  await startEventLoop(city, honcho, caddr, selfModel);
 }
 
 main().catch((err) => {

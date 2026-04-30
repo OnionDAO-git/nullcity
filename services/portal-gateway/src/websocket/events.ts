@@ -26,6 +26,7 @@ import {
   getConnectedPortals,
   getDashboardConnections,
   getVisitorConnection,
+  getVisitorConnectionsAtLocation,
   type PortalSessionData,
 } from "../services/portal.js";
 import type {
@@ -40,6 +41,7 @@ import type {
 
 export function broadcastToLocation(locationId: string, message: ServerMessage): void {
   const portals = getPortalsAtLocation(locationId);
+  const visitors = getVisitorConnectionsAtLocation(locationId);
   const payload = JSON.stringify(message);
 
   for (const portal of portals) {
@@ -47,6 +49,14 @@ export function broadcastToLocation(locationId: string, message: ServerMessage):
       portal.ws.send(payload);
     } catch (err) {
       console.error(`[events] Error sending to portal ${portal.station.id}:`, err);
+    }
+  }
+
+  for (const ws of visitors) {
+    try {
+      ws.send(payload);
+    } catch (err) {
+      console.error(`[events] Error sending to visitor ${ws.data.visitorId}:`, err);
     }
   }
 }
@@ -120,6 +130,7 @@ function handleResidentMoved(event: ResidentMovedEvent): void {
 function handleMessageBroadcast(event: MessageBroadcastEvent): void {
   const roomMsg: RoomMessageEvent = {
     type: "room_message",
+    messageId: event.messageId,
     from: event.from,
     content: event.content,
     timestamp: event.timestamp,

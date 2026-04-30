@@ -22,7 +22,7 @@ function createCaddrStore() {
     loading = true;
     error = null;
     try {
-      const res = await api<{ caddrId: string }>('/visitor-portal/caddr/register', {
+      const res = await api<{ caddrId: string }>('/visitors/caddr/register', {
         method: 'POST',
       });
       caddrId = res.caddrId;
@@ -39,7 +39,7 @@ function createCaddrStore() {
   async function fetchInbox(): Promise<void> {
     loading = true;
     try {
-      const res = await api<{ messages: CaddrMessage[] }>('/visitor-portal/caddr/inbox');
+      const res = await api<{ messages: CaddrMessage[] }>('/visitors/caddr/inbox');
       inbox = res.messages;
     } catch (e) {
       console.error(e);
@@ -50,7 +50,7 @@ function createCaddrStore() {
 
   async function send(targetCaddrId: string, content: string): Promise<boolean> {
     try {
-      await api('/visitor-portal/caddr/send', {
+      await api('/visitors/caddr/send', {
         method: 'POST',
         body: JSON.stringify({ caddrId: targetCaddrId, content }),
       });
@@ -63,7 +63,7 @@ function createCaddrStore() {
 
   async function reply(messageId: string, content: string): Promise<boolean> {
     try {
-      await api('/visitor-portal/caddr/reply', {
+      await api('/visitors/caddr/reply', {
         method: 'POST',
         body: JSON.stringify({ messageId, content }),
       });
@@ -77,7 +77,7 @@ function createCaddrStore() {
   async function markRead(messageIds: string[]): Promise<void> {
     if (messageIds.length === 0) return;
     try {
-      await api('/visitor-portal/caddr/mark-read', {
+      await api('/visitors/caddr/inbox/mark-read', {
         method: 'POST',
         body: JSON.stringify({ messageIds }),
       });

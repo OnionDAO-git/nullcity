@@ -72,6 +72,7 @@ export type ClientMessage =
 
 export interface RoomMessageEvent {
   type: "room_message";
+  messageId?: string;
   from: string;
   content: string;
   timestamp: string;
@@ -231,10 +232,11 @@ async function handleVisitorAuth(ws: ServerWebSocket<PortalSessionData>, msg: Vi
     portalId: `visitor-${visitor.id}`,
     type: "visitor",
     visitorId: visitor.id,
+    currentLocation: visitor.currentLocation,
     authenticatedAt: new Date().toISOString(),
   };
 
-  addVisitorConnection(visitor.id, ws);
+  addVisitorConnection(visitor.id, ws, visitor.currentLocation);
 
   const response: AuthenticatedEvent = {
     type: "authenticated",
@@ -287,6 +289,7 @@ function handlePortalBroadcast(
 
   const roomMessage: RoomMessageEvent = {
     type: "room_message",
+    messageId: `portal-${Date.now()}`,
     from: `[Portal: ${portal.station.name}]`,
     content: msg.content,
     timestamp: new Date().toISOString(),

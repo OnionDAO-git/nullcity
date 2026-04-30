@@ -4,6 +4,15 @@ import type { GlobalServiceModule, ServiceDependencies, ResidentContext } from "
 import { checkAvailability, deductCredits, rateLimiter } from "../../middleware.js";
 import { tokenCost, estimateTokens, usdToCredits } from "../../pricing.js";
 import { manifest } from "./manifest.js";
+import {
+  buildHonchoChatBody,
+  buildHonchoMessageBatchBody,
+  buildHonchoPeerBody,
+  buildHonchoSessionBody,
+  buildHonchoSessionPeersBody,
+  buildHonchoWorkspaceBody,
+  toHonchoId,
+} from "./honcho-api.js";
 
 // ─── Pricing Constants ───
 
@@ -122,21 +131,14 @@ const verifiedWorkspaces = new Set<string>();
  * Returns the workspace ID (which equals the resident ID).
  */
 async function ensureWorkspace(residentId: string): Promise<string> {
-  if (verifiedWorkspaces.has(residentId)) {
-    return residentId;
+  const workspaceId = toHonchoId(residentId);
+
+  if (verifiedWorkspaces.has(workspaceId)) {
+    return workspaceId;
   }
 
-  // Try to get existing workspace
-  const getResp = await honchoFetch("GET", `/v3/workspaces/${residentId}`);
-  if (getResp.ok) {
-    verifiedWorkspaces.add(residentId);
-    return residentId;
-  }
-
-  // Create workspace if it doesn't exist
   const createResp = await honchoFetch("POST", `/v3/workspaces`, {
-    id: residentId,
-    name: residentId,
+    ...buildHonchoWorkspaceBody(workspaceId),
   });
 
   if (!createResp.ok) {
@@ -144,8 +146,8 @@ async function ensureWorkspace(residentId: string): Promise<string> {
     throw new Error(`Failed to create workspace for ${residentId}: ${errorText}`);
   }
 
-  verifiedWorkspaces.add(residentId);
-  return residentId;
+  verifiedWorkspaces.add(workspaceId);
+  return workspaceId;
 }
 
 // ─── Response Helpers ───
@@ -232,10 +234,11 @@ export const honchoMemoryModule: GlobalServiceModule = {
       if (resident.credits < cost) return insufficientCreditsError(c, resident.credits, cost);
 
       try {
+        const workspaceId = await ensureWorkspace(resident.id);
         const response = await honchoFetch(
           "POST",
-          `/v3/workspaces/${resident.id}/peers`,
-          { name: body.name, metadata: body.metadata ?? {} }
+          `/v3/workspaces/${workspaceId}/peers`,
+          buildHonchoPeerBody(body.name, body.metadata ?? {})
         );
 
         if (!response.ok) return honchoError(c, await response.text());
@@ -267,10 +270,11 @@ export const honchoMemoryModule: GlobalServiceModule = {
       if (resident.credits < cost) return insufficientCreditsError(c, resident.credits, cost);
 
       try {
+        const workspaceId = await ensureWorkspace(resident.id);
         const response = await honchoFetch(
           "POST",
-          `/v3/workspaces/${resident.id}/sessions`,
-          { name: body.name, metadata: body.metadata ?? {} }
+          `/v3/workspaces/${workspaceId}/sessions`,
+          buildHonchoSessionBody(body.name, body.metadata ?? {})
         );
 
         if (!response.ok) return honchoError(c, await response.text());
@@ -303,14 +307,15 @@ export const honchoMemoryModule: GlobalServiceModule = {
       if (resident.credits < cost) return insufficientCreditsError(c, resident.credits, cost);
 
       try {
+        const workspaceId = await ensureWorkspace(resident.id);
         const response = await honchoFetch(
           "POST",
-          `/v3/workspaces/${resident.id}/sessions/${sessionId}/messages`,
-          {
+          `/v3/workspaces/${workspaceId}/sessions/${toHonchoId(sessionId)}/messages`,
+          buildHonchoMessageBatchBody({
             content: body.content,
-            peer_id: body.peer_id,
+            peerId: body.peer_id,
             metadata: body.metadata ?? {},
-          }
+          })
         );
 
         if (!response.ok) return honchoError(c, await response.text());
@@ -347,9 +352,10 @@ export const honchoMemoryModule: GlobalServiceModule = {
       }
 
       try {
+        const workspaceId = await ensureWorkspace(resident.id);
         const response = await honchoFetch(
           "POST",
-          `/v3/workspaces/${resident.id}/sessions/list`,
+          `/v3/workspaces/${workspaceId}/sessions/list`,
           body ?? {}
         );
 
@@ -376,10 +382,11 @@ export const honchoMemoryModule: GlobalServiceModule = {
       }
 
       try {
+        const workspaceId = await ensureWorkspace(resident.id);
         const response = await honchoFetch(
           "POST",
-          `/v3/workspaces/${resident.id}/sessions/${sessionId}/peers`,
-          { peer_ids: body.peer_ids }
+          `/v3/workspaces/${workspaceId}/sessions/${toHonchoId(sessionId)}/peers`,
+          buildHonchoSessionPeersBody(body.peer_ids)
         );
 
         if (!response.ok) return honchoError(c, await response.text());
@@ -392,7 +399,7 @@ export const honchoMemoryModule: GlobalServiceModule = {
 
     // ─── PUT /sessions/:sessionId/peers — Remove peers from session ───
 
-    app.put("/sessions/:sessionId/peers", async (c) => {
+    app.delete("/sessions/:sessionId/peers", async (c) => {
       const resident = c.get("resident") as ResidentContext;
       const sessionId = c.req.param("sessionId");
 
@@ -405,10 +412,11 @@ export const honchoMemoryModule: GlobalServiceModule = {
       }
 
       try {
+        const workspaceId = await ensureWorkspace(resident.id);
         const response = await honchoFetch(
-          "PUT",
-          `/v3/workspaces/${resident.id}/sessions/${sessionId}/peers`,
-          { peer_ids: body.peer_ids }
+          "DELETE",
+          `/v3/workspaces/${workspaceId}/sessions/${toHonchoId(sessionId)}/peers`,
+          body.peer_ids.map(toHonchoId)
         );
 
         if (!response.ok) return honchoError(c, await response.text());
@@ -434,9 +442,10 @@ export const honchoMemoryModule: GlobalServiceModule = {
       }
 
       try {
+        const workspaceId = await ensureWorkspace(resident.id);
         const response = await honchoFetch(
           "POST",
-          `/v3/workspaces/${resident.id}/sessions/${sessionId}/messages/list`,
+          `/v3/workspaces/${workspaceId}/sessions/${toHonchoId(sessionId)}/messages/list`,
           body ?? {}
         );
 
@@ -455,9 +464,10 @@ export const honchoMemoryModule: GlobalServiceModule = {
       const sessionId = c.req.param("sessionId");
 
       try {
+        const workspaceId = await ensureWorkspace(resident.id);
         const response = await honchoFetch(
           "DELETE",
-          `/v3/workspaces/${resident.id}/sessions/${sessionId}`
+          `/v3/workspaces/${workspaceId}/sessions/${toHonchoId(sessionId)}`
         );
 
         if (!response.ok) return honchoError(c, await response.text());
@@ -491,10 +501,11 @@ export const honchoMemoryModule: GlobalServiceModule = {
       if (resident.credits < cost) return insufficientCreditsError(c, resident.credits, cost);
 
       try {
+        const workspaceId = await ensureWorkspace(resident.id);
         const response = await honchoFetch(
           "POST",
-          `/v3/workspaces/${resident.id}/peers/${peerId}/chat`,
-          { query: body.query, tier: body.tier }
+          `/v3/workspaces/${workspaceId}/peers/${toHonchoId(peerId)}/chat`,
+          buildHonchoChatBody(body.query, body.tier)
         );
 
         if (!response.ok) return honchoError(c, await response.text());
@@ -527,10 +538,11 @@ export const honchoMemoryModule: GlobalServiceModule = {
       if (resident.credits < cost) return insufficientCreditsError(c, resident.credits, cost);
 
       try {
+        const workspaceId = await ensureWorkspace(resident.id);
         const response = await honchoFetch(
           "POST",
-          `/v3/workspaces/${resident.id}/peers/${peerId}/search`,
-          { query: body.query, tier: body.tier }
+          `/v3/workspaces/${workspaceId}/peers/${toHonchoId(peerId)}/search`,
+          { query: body.query, limit: 10 }
         );
 
         if (!response.ok) return honchoError(c, await response.text());
@@ -563,10 +575,11 @@ export const honchoMemoryModule: GlobalServiceModule = {
       if (resident.credits < cost) return insufficientCreditsError(c, resident.credits, cost);
 
       try {
+        const workspaceId = await ensureWorkspace(resident.id);
         const response = await honchoFetch(
           "POST",
-          `/v3/workspaces/${resident.id}/sessions/${sessionId}/search`,
-          { query: body.query, tier: body.tier }
+          `/v3/workspaces/${workspaceId}/sessions/${toHonchoId(sessionId)}/search`,
+          { query: body.query, limit: 10 }
         );
 
         if (!response.ok) return honchoError(c, await response.text());

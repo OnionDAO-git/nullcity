@@ -2,6 +2,8 @@
 
 import type { CityClient } from "../city/api.js";
 import type { Action } from "./deliberation.js";
+import { CONFIG } from "../config.js";
+import { cleanRoomReply } from "./room-chat.js";
 
 export interface ActionResult {
   action: Action;
@@ -25,6 +27,21 @@ export async function executeAction(city: CityClient, action: Action): Promise<A
       case "socialize": {
         await city.broadcast("Hello, fellow citizens!");
         return { action, success: true };
+      }
+
+      case "reply_room_chat": {
+        const messages = action.params.messages as Parameters<CityClient["complete"]>[0];
+        const completion = await city.complete(messages, {
+          model: CONFIG.INFERENCE_MODEL,
+          temperature: 0.8,
+          maxTokens: 120,
+        });
+        const reply = cleanRoomReply(completion.completion);
+        if (!reply) {
+          return { action, success: false, error: "empty inference reply" };
+        }
+        await city.broadcast(reply);
+        return { action, success: true, data: { reply } };
       }
 
       case "seek_credits": {

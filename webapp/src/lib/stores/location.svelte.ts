@@ -1,36 +1,13 @@
 // ─── Location Store (Svelte 5 runes) ───
 
 import { api } from '$lib/api';
-
-interface LocationExit {
-  id: string;
-  name: string;
-  type: string;
-}
-
-interface ResidentPresent {
-  id: string;
-  name: string;
-  status: string;
-}
-
-interface ChatMessage {
-  id: string;
-  from: string;
-  fromType: 'resident' | 'visitor';
-  content: string;
-  timestamp: string;
-  isWhisper?: boolean;
-}
-
-interface LocationInfo {
-  id: string;
-  name: string;
-  type: string;
-  description?: string;
-  exits: LocationExit[];
-  residentsPresent: ResidentPresent[];
-}
+import {
+  normalizeRoomChatResponse,
+  normalizeLocationResponse,
+  normalizeSentChatResponse,
+  type ChatMessage,
+  type LocationInfo,
+} from '$lib/stores/location-response';
 
 function createLocationStore() {
   let location = $state<LocationInfo | null>(null);
@@ -42,8 +19,9 @@ function createLocationStore() {
     loading = true;
     error = null;
     try {
-      const res = await api<LocationInfo>('/visitor-portal/explore');
-      location = res;
+      const res = await api<unknown>('/visitors/location');
+      location = normalizeLocationResponse(res);
+      await fetchMessages();
     } catch (e) {
       error = 'Failed to explore location';
       console.error(e);
@@ -56,7 +34,7 @@ function createLocationStore() {
     loading = true;
     error = null;
     try {
-      await api('/visitor-portal/move', {
+      await api('/visitors/location/move', {
         method: 'POST',
         body: JSON.stringify({ exitId }),
       });
@@ -74,10 +52,11 @@ function createLocationStore() {
 
   async function chat(content: string): Promise<boolean> {
     try {
-      await api('/visitor-portal/chat', {
+      const res = await api<unknown>('/visitors/room/chat', {
         method: 'POST',
         body: JSON.stringify({ content }),
       });
+      addMessage(normalizeSentChatResponse(res, content));
       return true;
     } catch (e) {
       console.error(e);
@@ -87,7 +66,7 @@ function createLocationStore() {
 
   async function whisper(residentId: string, content: string): Promise<boolean> {
     try {
-      await api('/visitor-portal/whisper', {
+      await api('/visitors/room/whisper', {
         method: 'POST',
         body: JSON.stringify({ residentId, content }),
       });
@@ -98,7 +77,18 @@ function createLocationStore() {
     }
   }
 
+  async function fetchMessages(): Promise<void> {
+    try {
+      const res = await api<unknown>('/visitors/room/chat?limit=50');
+      messages = normalizeRoomChatResponse(res);
+    } catch (e) {
+      console.error(e);
+      messages = [];
+    }
+  }
+
   function addMessage(msg: ChatMessage) {
+    if (messages.some((existing) => existing.id === msg.id)) return;
     messages = [...messages, msg];
     // Keep last 200 messages
     if (messages.length > 200) {
@@ -119,6 +109,7 @@ function createLocationStore() {
     move,
     chat,
     whisper,
+    fetchMessages,
     addMessage,
     clearMessages,
   };

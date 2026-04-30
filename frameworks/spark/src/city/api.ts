@@ -2,6 +2,11 @@
 
 import { CONFIG } from "../config.js";
 
+export interface ChatMessage {
+  role: "system" | "user" | "assistant";
+  content: string;
+}
+
 /**
  * Thin HTTP client for City API.
  * Wraps fetch with agent auth and base URL.
@@ -42,6 +47,7 @@ export class CityClient {
   getLocation() { return this.get("/v1/location"); }
   getExits() { return this.get("/v1/location/exits"); }
   getCredits() { return this.get("/v1/credits"); }
+  getMessages(limit = 50) { return this.get<{ messages: any[] }>(`/v1/mesh/messages?limit=${limit}`); }
   move(exit: string) { return this.post("/v1/location/move", { exit }); }
   broadcast(content: string) { return this.post("/v1/mesh/broadcast", { content }); }
   whisper(to: string, content: string) { return this.post("/v1/mesh/whisper", { to, content }); }
@@ -52,5 +58,21 @@ export class CityClient {
   // Global services
   globalService<T = unknown>(serviceId: string, method: string, path: string, body?: unknown) {
     return this.request<T>(method, `/v1/global-services/${serviceId}${path}`, body);
+  }
+
+  complete(messages: ChatMessage[], options?: { model?: string; temperature?: number; maxTokens?: number }) {
+    return this.globalService<{ completion: string; usage: unknown; cost: number; model: string }>(
+      "inference",
+      "POST",
+      "/complete",
+      {
+        model: options?.model ?? CONFIG.INFERENCE_MODEL,
+        messages,
+        options: {
+          temperature: options?.temperature ?? 0.7,
+          maxTokens: options?.maxTokens ?? 120,
+        },
+      },
+    );
   }
 }
