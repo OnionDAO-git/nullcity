@@ -32,6 +32,27 @@ export function selectMessageToAnswer(
   return candidates[0] ?? null;
 }
 
+export interface RoomReplyPolicy {
+  tickCount: number;
+  lastResidentReplyTick: number | null;
+  residentReplyCooldownTicks: number;
+}
+
+export function isVisitorMessage(message: RoomMessage): boolean {
+  return message.from === "you" || message.from.startsWith("visitor-");
+}
+
+export function shouldAnswerRoomMessage(
+  message: RoomMessage,
+  policy: RoomReplyPolicy,
+): boolean {
+  if (isVisitorMessage(message)) return true;
+
+  if (policy.lastResidentReplyTick === null) return true;
+
+  return policy.tickCount - policy.lastResidentReplyTick >= policy.residentReplyCooldownTicks;
+}
+
 export function buildRoomReplyMessages(input: {
   residentId: string;
   soul: ReplySoul;

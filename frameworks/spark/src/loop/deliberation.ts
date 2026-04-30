@@ -15,6 +15,8 @@ export interface ActionCooldownContext {
   tickCount: number;
   lastSocializeTick: number | null;
   socialCooldownTicks: number;
+  lastExploreTick?: number | null;
+  exploreCooldownTicks?: number;
 }
 
 /**
@@ -65,6 +67,16 @@ export function applyActionCooldowns(
     context.tickCount - context.lastSocializeTick < context.socialCooldownTicks
   ) {
     return { type: "observe", params: { reason: "social_cooldown" }, priority: 1 };
+  }
+
+  if (
+    action.type === "explore" &&
+    context.lastExploreTick !== undefined &&
+    context.lastExploreTick !== null &&
+    context.exploreCooldownTicks !== undefined &&
+    context.tickCount - context.lastExploreTick < context.exploreCooldownTicks
+  ) {
+    return { type: "observe", params: { reason: "explore_cooldown" }, priority: 1 };
   }
 
   return action;

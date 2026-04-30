@@ -5,6 +5,13 @@ import type { Action } from "./deliberation.js";
 import { CONFIG } from "../config.js";
 import { cleanRoomReply } from "./room-chat.js";
 
+export interface ExitInfo {
+  id: string;
+  targetPod?: string;
+  description?: string;
+  access?: string | { type?: string };
+}
+
 export interface ActionResult {
   action: Action;
   success: boolean;
@@ -19,13 +26,29 @@ export async function executeAction(city: CityClient, action: Action): Promise<A
   try {
     switch (action.type) {
       case "explore": {
-        const exits = await city.getExits();
-        // TODO: choose an exit based on strategy
-        return { action, success: true, data: exits };
+        const exitsResponse = await city.getExits();
+        const exits = getExits(exitsResponse);
+        const exit = choosePublicExit(exits);
+
+        if (!exit) {
+          return { action, success: true, data: { moved: false, exits } };
+        }
+
+        const moveResult = await city.move(exit.id);
+        return {
+          action,
+          success: true,
+          data: {
+            moved: true,
+            exitId: exit.id,
+            targetPod: exit.targetPod,
+            moveResult,
+          },
+        };
       }
 
       case "socialize": {
-        await city.broadcast("Hello, fellow citizens!");
+        await city.broadcast("I'm taking in this place and listening for what needs doing.");
         return { action, success: true };
       }
 
@@ -64,4 +87,29 @@ export async function executeAction(city: CityClient, action: Action): Promise<A
       error: err instanceof Error ? err.message : "unknown error",
     };
   }
+}
+
+function getExits(response: unknown): ExitInfo[] {
+  const exits = (response as { exits?: unknown })?.exits;
+  if (!Array.isArray(exits)) return [];
+  return exits.filter((exit): exit is ExitInfo => {
+    return Boolean(exit && typeof exit === "object" && typeof (exit as ExitInfo).id === "string");
+  });
+}
+
+export function choosePublicExit(
+  exits: ExitInfo[],
+  random: () => number = Math.random,
+): ExitInfo | null {
+  const publicExits = exits.filter(isPublicExit);
+  if (publicExits.length === 0) return null;
+
+  const index = Math.min(Math.floor(random() * publicExits.length), publicExits.length - 1);
+  return publicExits[index];
+}
+
+function isPublicExit(exit: ExitInfo): boolean {
+  if (exit.access === "public") return true;
+  if (typeof exit.access === "object" && exit.access?.type === "public") return true;
+  return false;
 }

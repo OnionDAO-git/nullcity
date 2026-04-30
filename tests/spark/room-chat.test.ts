@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   buildRoomReplyMessages,
+  shouldAnswerRoomMessage,
   selectMessageToAnswer,
   type RoomMessage,
 } from '../../frameworks/spark/src/loop/room-chat';
@@ -38,6 +39,20 @@ describe('Spark room chat reply planning', () => {
   test('does not answer its own messages or already answered messages', () => {
     const seen = new Set(['m1', 'm2', 'm3']);
     expect(selectMessageToAnswer(messages, 'vera-7301', seen)).toBeNull();
+  });
+
+  test('allows visitor messages but rate-limits resident-to-resident replies', () => {
+    expect(shouldAnswerRoomMessage({ ...messages[1], from: 'visitor-123' }, {
+      tickCount: 20,
+      lastResidentReplyTick: 19,
+      residentReplyCooldownTicks: 12,
+    })).toBe(true);
+
+    expect(shouldAnswerRoomMessage(messages[0], {
+      tickCount: 20,
+      lastResidentReplyTick: 19,
+      residentReplyCooldownTicks: 12,
+    })).toBe(false);
   });
 
   test('builds a concise in-character inference prompt from soul and room context', () => {

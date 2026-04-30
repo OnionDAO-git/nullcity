@@ -25,4 +25,18 @@ describe('Spark action cooldowns', () => {
       }),
     ).toEqual(action);
   });
+
+  test('turns repeated explore actions into observation during cooldown', () => {
+    const action: Action = { type: 'explore', priority: 5, params: {} };
+
+    expect(
+      applyActionCooldowns(action, {
+        tickCount: 12,
+        lastSocializeTick: null,
+        socialCooldownTicks: 6,
+        lastExploreTick: 5,
+        exploreCooldownTicks: 12,
+      }),
+    ).toEqual({ type: 'observe', priority: 1, params: { reason: 'explore_cooldown' } });
+  });
 });

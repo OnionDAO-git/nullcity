@@ -48,7 +48,7 @@ export class CityClient {
   getExits() { return this.get("/v1/location/exits"); }
   getCredits() { return this.get("/v1/credits"); }
   getMessages(limit = 50) { return this.get<{ messages: any[] }>(`/v1/mesh/messages?limit=${limit}`); }
-  move(exit: string) { return this.post("/v1/location/move", { exit }); }
+  move(exitId: string) { return this.post("/v1/location/move", { exitId }); }
   broadcast(content: string) { return this.post("/v1/mesh/broadcast", { content }); }
   whisper(to: string, content: string) { return this.post("/v1/mesh/whisper", { to, content }); }
   transfer(to: string, amount: number, memo?: string) {

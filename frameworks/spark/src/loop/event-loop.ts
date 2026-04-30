@@ -15,6 +15,7 @@ import { executeAction } from "./action-executor.js";
 import type { SelfModel } from "../identity/self-model.js";
 import {
   buildRoomReplyMessages,
+  shouldAnswerRoomMessage,
   selectMessageToAnswer,
   type RoomMessage,
 } from "./room-chat.js";
@@ -31,7 +32,11 @@ export async function startEventLoop(
   let peerGraph = createPeerGraph();
   let tickCount = 0;
   let lastSocializeTick: number | null = null;
-  const socialCooldownTicks = 6;
+  let lastExploreTick: number | null = null;
+  let lastResidentReplyTick: number | null = null;
+  const socialCooldownTicks = 60;
+  const exploreCooldownTicks = 12;
+  const residentReplyCooldownTicks = 12;
 
   // Room tracking for honcho sessions
   let lastLocation: string | null = null;
@@ -84,9 +89,22 @@ export async function startEventLoop(
         tickCount,
         lastSocializeTick,
         socialCooldownTicks,
+        lastExploreTick,
+        exploreCooldownTicks,
       });
       let targetPeerId: string | null = null;
       let memoryContext = "";
+
+      if (targetMessage) {
+        if (!shouldAnswerRoomMessage(targetMessage, {
+          tickCount,
+          lastResidentReplyTick,
+          residentReplyCooldownTicks,
+        })) {
+          seenRoomMessageIds.add(targetMessage.id);
+          targetMessage = null;
+        }
+      }
 
       if (targetMessage) {
         seenRoomMessageIds.add(targetMessage.id);
@@ -134,6 +152,18 @@ export async function startEventLoop(
       }
       if (result.success && action.type === "socialize") {
         lastSocializeTick = tickCount;
+      }
+      if (result.success && action.type === "explore") {
+        lastExploreTick = tickCount;
+      }
+      if (
+        result.success &&
+        action.type === "reply_room_chat" &&
+        targetMessage &&
+        !targetMessage.from.startsWith("visitor-") &&
+        targetMessage.from !== "you"
+      ) {
+        lastResidentReplyTick = tickCount;
       }
 
       if (targetMessage && currentRoomSessionId) {

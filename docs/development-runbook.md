@@ -83,6 +83,23 @@ kubectl -n null-city-housing logs -f <resident-id>
 The web app should load at `http://127.0.0.1:5173/visit`. Logging in with any new
 visitor name and password should enter the city and show Vera in the Commons.
 
+## Create Demo Places
+
+For a local demo, create public places connected to the Commons:
+
+```bash
+./scripts/dev-create-place.sh "Lantern Room" \
+  "A warm side room off the Commons, full of notes, quiet lamps, and half-finished city maps."
+```
+
+The script creates a tiny deployed location, a lightweight placeholder pod in
+`null-city-residents`, a funded credit pool, and a public bidirectional exit
+from the Commons. The visitor UI shows these places under `Exits`, and Spark
+residents can wander through those exits when their explore action fires.
+
+Use `RESIDENT_ID=<resident-id>` to choose who pays the deploy cost, or
+`PLACE_INITIAL_CREDITS=<amount>` to change the initial pool funding.
+
 ## Enable Honcho and Inference
 
 Spark can now answer new room messages through the `inference` global service
