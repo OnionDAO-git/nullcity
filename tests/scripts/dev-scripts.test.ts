@@ -68,4 +68,26 @@ describe("dev demo scripts", () => {
     expect(output).toContain("residents");
     expect(output).toContain("places");
   });
+
+  test("dev-reset-db has a help mode that explains reset vs teardown", () => {
+    const result = runScript("scripts/dev-reset-db.sh", ["--help"]);
+    const output = outputOf(result);
+
+    expect(result.exitCode).toBe(0);
+    expect(output).toContain("Dev DB Reset");
+    expect(output).toContain("reset");
+    expect(output).toContain("teardown");
+    expect(output).toContain("postgres-data-postgres-0");
+  });
+
+  test("dev-reset-db dry-run previews destructive database reset", () => {
+    const result = runScript("scripts/dev-reset-db.sh", ["--dry-run"]);
+    const output = outputOf(result);
+
+    expect(result.exitCode).toBe(0);
+    expect(output).toContain("DRY RUN");
+    expect(output).toContain("would delete Postgres PVC");
+    expect(output).toContain("postgres-data-postgres-0");
+    expect(output).toContain("would not delete repo files");
+  });
 });

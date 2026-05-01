@@ -5,14 +5,34 @@ verified from a clean reset.
 
 ## Fresh Reset
 
+For a normal local dev clean slate between sessions, reset only the database:
+
+```bash
+./scripts/dev-reset-db.sh
+./scripts/dev-setup.sh
+```
+
+`dev-reset-db.sh` stops local dev processes when possible, deletes resident and
+place runtime pods, scales Postgres to zero, and deletes only the Postgres PVC.
+That clears residents, souls, visitors, messages, places, credits, and local
+Honcho shim memory while preserving the Kubernetes namespaces, CRDs, container
+images, and repository files. Use `--dry-run` to preview the reset, `--yes` to
+skip the prompt, or `--include-nats` if event-stream state also needs to be
+cleared.
+
+Teardown is broader:
+
 ```bash
 ./scripts/dev-teardown.sh
 ./scripts/dev-setup.sh
 ```
 
-`dev-setup.sh` creates the local Kubernetes namespaces, Postgres, and NATS, then
-runs the existing database migration. `db:generate` may still print a Drizzle
-schema import warning, but the migration path is the one needed for local boot.
+`dev-teardown.sh` removes the whole local Null City Kubernetes install:
+application resources, infrastructure manifests, CRDs, PVCs, and namespaces.
+Use it when the install itself is suspect. `dev-setup.sh` creates the local
+Kubernetes namespaces, Postgres, and NATS, then runs the existing database
+migration. `db:generate` may still print a Drizzle schema import warning, but
+the migration path is the one needed for local boot.
 
 ## Start Services
 
