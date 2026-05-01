@@ -74,6 +74,36 @@ describe('Spark action executor', () => {
     expect(broadcasts[0]).not.toBe('Hello, fellow citizens!');
   });
 
+  test('does not broadcast a room reply after the resident leaves that room', async () => {
+    const broadcasts: string[] = [];
+    const city = makeCity({
+      complete: async () => ({
+        completion: 'I am still thinking about the Commons.',
+        usage: {},
+        cost: 0,
+        model: 'local',
+      }),
+      getLocation: async () => ({ id: 'demo-riverwalk-terminal' }),
+      broadcast: async (content: string) => {
+        broadcasts.push(content);
+        return { success: true };
+      },
+    });
+
+    const result = await executeAction(city, {
+      type: 'reply_room_chat',
+      priority: 6,
+      params: {
+        locationId: 'null-city-commons',
+        messages: [{ role: 'user', content: 'What is this place?' }],
+      },
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('location changed');
+    expect(broadcasts).toEqual([]);
+  });
+
   test('chooses among public exits using the supplied random source', () => {
     const exits = [
       { id: 'a', access: 'public' },

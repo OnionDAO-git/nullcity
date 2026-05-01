@@ -20,6 +20,34 @@ import {
   type RoomMessage,
 } from "./room-chat.js";
 
+export interface SerialTickRunner {
+  run(): Promise<{ started: boolean }>;
+}
+
+export function createSerialTickRunner(
+  runTick: () => Promise<void>,
+  onSkipped?: () => void,
+): SerialTickRunner {
+  let running = false;
+
+  return {
+    async run() {
+      if (running) {
+        onSkipped?.();
+        return { started: false };
+      }
+
+      running = true;
+      try {
+        await runTick();
+        return { started: true };
+      } finally {
+        running = false;
+      }
+    },
+  };
+}
+
 export async function startEventLoop(
   city: CityClient,
   honcho: HonchoMemory,
@@ -139,6 +167,7 @@ export async function startEventLoop(
               target: targetMessage,
               memoryContext,
             }),
+            locationId: currentLocationFromPercepts(percepts),
           },
         };
       }
@@ -260,10 +289,17 @@ export async function startEventLoop(
   };
 
   // Run first tick immediately
-  await tick();
+  const runner = createSerialTickRunner(tick, () => {
+    console.log("[spark] Previous tick still running; skipping overlapping tick");
+  });
+  await runner.run();
 
   // Then run on interval
-  setInterval(tick, CONFIG.TICK_INTERVAL_MS);
+  setInterval(() => {
+    runner.run().catch((err) => {
+      console.error("[spark] Tick runner error:", err);
+    });
+  }, CONFIG.TICK_INTERVAL_MS);
 }
 
 function currentLocationFromPercepts(percepts: { type: string; data: unknown }[]): string | undefined {

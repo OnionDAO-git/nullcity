@@ -54,6 +54,9 @@ export async function executeAction(city: CityClient, action: Action): Promise<A
 
       case "reply_room_chat": {
         const messages = action.params.messages as Parameters<CityClient["complete"]>[0];
+        const expectedLocationId = typeof action.params.locationId === "string"
+          ? action.params.locationId
+          : null;
         const completion = await city.complete(messages, {
           model: CONFIG.INFERENCE_MODEL,
           temperature: 0.8,
@@ -63,6 +66,24 @@ export async function executeAction(city: CityClient, action: Action): Promise<A
         if (!reply) {
           return { action, success: false, error: "empty inference reply" };
         }
+
+        if (expectedLocationId) {
+          const location = await city.getLocation() as { id?: string; location?: string };
+          const currentLocationId = location.id ?? location.location;
+          if (currentLocationId && currentLocationId !== expectedLocationId) {
+            return {
+              action,
+              success: false,
+              error: `location changed during room reply (${expectedLocationId} -> ${currentLocationId})`,
+              data: {
+                reply,
+                expectedLocationId,
+                currentLocationId,
+              },
+            };
+          }
+        }
+
         await city.broadcast(reply);
         return { action, success: true, data: { reply } };
       }
