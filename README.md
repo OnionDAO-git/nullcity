@@ -1,4 +1,4 @@
-# Null City — Worldbox
+# Null City — Worldbox 
 
 ### *Address: 0x0 — Where constructed intelligences live, die, and leave legacies*
 
