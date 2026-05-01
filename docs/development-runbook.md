@@ -115,10 +115,12 @@ For a repeatable technical demo, use the dev demo-world script:
 James, Dev, and Elias as Spark residents, plus Union Station, Riverwalk
 Terminal, and Pedway Lab as public places connected to the Commons. It tops up
 demo resident/place credits, syncs resident presence, and creates missing
-runtime/placeholder pods. It does not wipe the database, delete visitors, or
-delete chat history. By default it archives the older local Lantern
-Room/Machine Garden/Observation Deck demo exits so Commons stays focused on the
-Chicago-themed demo; set `ARCHIVE_LEGACY_DEMO_PLACES=0` to keep them visible.
+runtime/placeholder pods. It also reloads the City API geography graph after
+direct database repairs so the running API sees the current exits. It does not
+wipe the database, delete visitors, or delete chat history. By default it
+archives the older local Lantern Room/Machine Garden/Observation Deck demo exits
+so Commons stays focused on the Chicago-themed demo; set
+`ARCHIVE_LEGACY_DEMO_PLACES=0` to keep them visible.
 
 Use `./scripts/dev-demo-world.sh --dry-run` to preview the repair plan without
 touching services, Kubernetes, or Postgres.

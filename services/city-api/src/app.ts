@@ -17,6 +17,7 @@ import { residentsRouter, questBoardRouter } from "./routes/social.js";
 import { thresholdRouter, legacyRouter } from "./routes/parentage.js";
 import portals from "./routes/portals.js";
 import { frameworksPublicRouter, frameworksAdminRouter } from "./routes/frameworks.js";
+import { adminGeographyRouter } from "./routes/admin.js";
 
 // ─── Create Hono App ───
 
@@ -105,6 +106,7 @@ app.get("/", (c) => {
       "POST /v1/admin/frameworks",
       "PUT  /v1/admin/frameworks/:id",
       "DELETE /v1/admin/frameworks/:id",
+      "POST /v1/admin/geography/reload",
     ],
   });
 });
@@ -116,6 +118,7 @@ app.route("/v1/frameworks", frameworksPublicRouter);
 
 // Admin Routes: POST /v1/admin/frameworks, PUT /v1/admin/frameworks/:id, DELETE /v1/admin/frameworks/:id
 app.route("/v1/admin/frameworks", frameworksAdminRouter);
+app.route("/v1/admin/geography", adminGeographyRouter);
 
 // ─── Auth-Protected Routes ───
 // All /v1/* endpoints require valid resident authentication.

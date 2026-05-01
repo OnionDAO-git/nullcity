@@ -44,6 +44,7 @@ describe("dev demo scripts", () => {
     expect(output).toContain("would ensure resident Dev");
     expect(output).toContain("would ensure resident Elias");
     expect(output).toContain("would ensure place Union Station");
+    expect(output).toContain("would reload City API geography graph");
   });
 
   test("dev-demo-world dry-run shows when Spark runtime pods will be rebuilt", () => {

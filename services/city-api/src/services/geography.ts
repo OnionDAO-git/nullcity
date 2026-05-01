@@ -22,7 +22,7 @@ const graph = new Map<string, GraphEdge[]>();
  * Load the full connection graph from the database into memory.
  * Called once at server startup.
  */
-export async function loadGraph(): Promise<void> {
+export async function loadGraph(): Promise<number> {
   graph.clear();
 
   const allConnections = await db.select().from(connections);
@@ -41,6 +41,7 @@ export async function loadGraph(): Promise<void> {
   }
 
   console.log(`[geography] Loaded ${allConnections.length} connections into graph`);
+  return allConnections.length;
 }
 
 function addEdgeToMemory(edge: GraphEdge): void {

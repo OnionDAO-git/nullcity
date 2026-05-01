@@ -38,6 +38,7 @@ Idempotently repairs the local/VPS demo world:
       Pedway Lab
   - tops up demo place pools
   - syncs resident presence rows
+  - reloads the City API geography graph after direct database repairs
 
 Defaults are intentionally demo-friendly and non-destructive:
   - does not delete visitors
@@ -156,6 +157,8 @@ show_plan() {
   if [[ "$ARCHIVE_LEGACY_DEMO_PLACES" = "1" ]]; then
     echo "    - would archive older Lantern/Machine/Observation demo exits"
   fi
+  echo "  runtime:"
+  echo "    - would reload City API geography graph"
   echo ""
 }
 
@@ -527,6 +530,14 @@ SQL
     --wait=false >/dev/null 2>&1 || true
 }
 
+reload_geography_graph() {
+  log "city-api" "reloading geography graph"
+
+  curl -sf -X POST "$API_URL/v1/admin/geography/reload" \
+    -H "X-Admin-Token: $ADMIN_TOKEN" >/dev/null || \
+    die "could not reload City API geography graph"
+}
+
 park_demo_residents() {
   local resident_id token
 
@@ -577,6 +588,8 @@ ensure_place \
   "Pedway Lab" \
   "A warm underground workroom inspired by Chicago pedways, with whiteboards, maintenance panels, and quiet corners for memory tests." \
   "$OWNER_ID"
+
+reload_geography_graph
 
 park_demo_residents
 
