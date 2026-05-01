@@ -82,12 +82,44 @@ export interface ResidentEnteredEvent {
   type: "resident_entered";
   residentId: string;
   name: string;
+  from?: string;
+  fromName?: string;
+  to?: string;
+  toName?: string;
+  timestamp?: string;
 }
 
 export interface ResidentLeftEvent {
   type: "resident_left";
   residentId: string;
   name: string;
+  from?: string;
+  fromName?: string;
+  to?: string;
+  toName?: string;
+  timestamp?: string;
+}
+
+export interface VisitorEnteredEvent {
+  type: "visitor_entered";
+  visitorId: string;
+  name: string;
+  from?: string;
+  fromName?: string;
+  to?: string;
+  toName?: string;
+  timestamp?: string;
+}
+
+export interface VisitorLeftEvent {
+  type: "visitor_left";
+  visitorId: string;
+  name: string;
+  from?: string;
+  fromName?: string;
+  to?: string;
+  toName?: string;
+  timestamp?: string;
 }
 
 export interface PrintRequestEvent {
@@ -119,6 +151,8 @@ export type ServerMessage =
   | RoomMessageEvent
   | ResidentEnteredEvent
   | ResidentLeftEvent
+  | VisitorEnteredEvent
+  | VisitorLeftEvent
   | PrintRequestEvent
   | ActivityUpdateEvent
   | ErrorEvent

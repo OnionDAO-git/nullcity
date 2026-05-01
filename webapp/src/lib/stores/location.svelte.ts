@@ -19,8 +19,7 @@ function createLocationStore() {
     loading = true;
     error = null;
     try {
-      const res = await api<unknown>('/visitors/location');
-      location = normalizeLocationResponse(res);
+      await refreshLocation();
       await fetchMessages();
     } catch (e) {
       error = 'Failed to explore location';
@@ -33,21 +32,29 @@ function createLocationStore() {
   async function move(exitId: string): Promise<boolean> {
     loading = true;
     error = null;
+    const previousMessages = messages;
     try {
+      messages = [];
       await api('/visitors/location/move', {
         method: 'POST',
         body: JSON.stringify({ exitId }),
       });
-      await explore();
-      messages = [];
+      await refreshLocation();
+      await fetchMessages();
       return true;
     } catch (e) {
+      messages = previousMessages;
       error = 'Failed to move';
       console.error(e);
       return false;
     } finally {
       loading = false;
     }
+  }
+
+  async function refreshLocation(): Promise<void> {
+    const res = await api<unknown>('/visitors/location');
+    location = normalizeLocationResponse(res);
   }
 
   async function chat(content: string): Promise<boolean> {
@@ -110,6 +117,7 @@ function createLocationStore() {
     chat,
     whisper,
     fetchMessages,
+    refreshLocation,
     addMessage,
     clearMessages,
   };

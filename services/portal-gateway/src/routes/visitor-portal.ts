@@ -113,7 +113,7 @@ async function getLocationInfo(location: string) {
     .limit(1);
 
   if (pod) {
-    return { name: pod.name, description: pod.description };
+    return { name: podDisplayName(pod.name, pod.description), description: pod.description };
   }
 
   // Built-in locations
@@ -122,6 +122,19 @@ async function getLocationInfo(location: string) {
   }
 
   return { name: location, description: "" };
+}
+
+function podDisplayName(name: string, description: string): string {
+  const firstSentence = description.split(".")[0]?.trim();
+  if (firstSentence && firstSentence.length <= 80 && !firstSentence.includes("-")) {
+    return firstSentence;
+  }
+
+  return name
+    .split("-")
+    .filter(Boolean)
+    .map((part) => part[0]?.toUpperCase() + part.slice(1))
+    .join(" ");
 }
 
 // ─── Schemas ───
@@ -236,6 +249,7 @@ visitorPortalRoutes.post("/location/move", async (c) => {
     const event: VisitorMovedEvent = {
       type: "visitor.moved",
       visitorId: visitor.id,
+      name: visitor.displayName,
       from: oldLocation,
       to: "null-city-commons",
       timestamp: new Date().toISOString(),
@@ -289,6 +303,7 @@ visitorPortalRoutes.post("/location/move", async (c) => {
   const event: VisitorMovedEvent = {
     type: "visitor.moved",
     visitorId: visitor.id,
+    name: visitor.displayName,
     from: currentLocation,
     to: destination,
     timestamp: new Date().toISOString(),

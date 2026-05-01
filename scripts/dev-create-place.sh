@@ -9,7 +9,7 @@ set -euo pipefail
 #   RESIDENT_ID   Resident who pays the tiny pod + first connection cost.
 #   API_URL       City API URL. Defaults to http://localhost:3001.
 #   SPARK_IMAGE   Local placeholder image for the map pod. Defaults to spark-runtime:local.
-#   PLACE_INITIAL_CREDITS  Credits to seed the place pool with. Defaults to 25.
+#   PLACE_INITIAL_CREDITS  Credits to seed the place pool with. Defaults to 500.
 
 PLACE_NAME="${1:-}"
 PLACE_DESCRIPTION="${2:-}"
@@ -21,7 +21,7 @@ DB_NAME="${DB_NAME:-nullcity}"
 RESIDENT_ID="${RESIDENT_ID:-}"
 TIER="${TIER:-tiny}"
 SPARK_IMAGE="${SPARK_IMAGE:-spark-runtime:local}"
-PLACE_INITIAL_CREDITS="${PLACE_INITIAL_CREDITS:-25}"
+PLACE_INITIAL_CREDITS="${PLACE_INITIAL_CREDITS:-500}"
 
 if [ -z "$PLACE_NAME" ]; then
   echo "Usage: $0 \"Place Name\" \"Place description\""

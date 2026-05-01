@@ -38,6 +38,7 @@ export async function bootstrap(): Promise<BootstrapResult> {
   // Build self-model from soul data
   const selfModel = createSelfModel({
     name: CONFIG.SOUL_NAME,
+    firstMemory: CONFIG.SOUL_FIRST_MEMORY,
     aesthetic: CONFIG.SOUL_AESTHETIC,
     personality: CONFIG.SOUL_PERSONALITY,
     goals: CONFIG.SOUL_GOALS,

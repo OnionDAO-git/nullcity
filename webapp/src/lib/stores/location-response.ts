@@ -13,7 +13,7 @@ export interface ResidentPresent {
 export interface ChatMessage {
   id: string;
   from: string;
-  fromType: 'resident' | 'visitor';
+  fromType: 'resident' | 'visitor' | 'system';
   content: string;
   timestamp: string;
   isWhisper?: boolean;
@@ -45,6 +45,18 @@ function fromType(value: Record<string, unknown>): 'resident' | 'visitor' {
 
   const from = stringValue(value.from, stringValue(value.fromId));
   return from.startsWith('visitor-') ? 'visitor' : 'resident';
+}
+
+function presenceActorId(value: Record<string, unknown>): string {
+  return stringValue(
+    value.residentId,
+    stringValue(value.visitorId, stringValue(value.from, stringValue(value.fromId, 'unknown'))),
+  );
+}
+
+function presenceActorName(value: Record<string, unknown>): string {
+  const id = presenceActorId(value);
+  return stringValue(value.name, stringValue(value.displayName, id));
 }
 
 function locationType(locationId: string): string {
@@ -152,5 +164,28 @@ export function normalizeRoomSocketMessage(message: unknown): ChatMessage {
     content: stringValue(body.content),
     timestamp,
     isWhisper: type === 'whisper' || body.isWhisper === true,
+  };
+}
+
+export function normalizePresenceSocketMessage(message: unknown): ChatMessage {
+  const body = asRecord(message);
+  const timestamp = stringValue(body.timestamp, new Date().toISOString());
+  const type = stringValue(body.type);
+  const actorId = presenceActorId(body);
+  const actorName = presenceActorName(body);
+  const from = stringValue(body.fromName, stringValue(body.from));
+  const to = stringValue(body.toName, stringValue(body.to));
+  const action = type.endsWith('_left') ? 'exited' : 'entered';
+  const target = action === 'exited' ? to : from;
+  const direction = action === 'exited' ? 'to' : 'from';
+  const suffix = target ? ` ${direction} ${target}` : '';
+
+  return {
+    id: `presence-${type}-${actorId}-${timestamp}`,
+    from: 'system',
+    fromType: 'system',
+    content: `${actorName} ${action}${suffix}.`,
+    timestamp,
+    isWhisper: false,
   };
 }

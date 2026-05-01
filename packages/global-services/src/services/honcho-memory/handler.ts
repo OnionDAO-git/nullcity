@@ -13,6 +13,13 @@ import {
   buildHonchoWorkspaceBody,
   toHonchoId,
 } from "./honcho-api.js";
+import {
+  LocalHonchoShim,
+  PostgresLocalHonchoRepository,
+  resolveHonchoProvider,
+  shouldChargeHonchoCredits,
+  type HonchoMemoryProvider,
+} from "./local-shim.js";
 
 // ─── Pricing Constants ───
 
@@ -130,7 +137,7 @@ const verifiedWorkspaces = new Set<string>();
  * Ensure a Honcho workspace exists for this resident. Creates one lazily if needed.
  * Returns the workspace ID (which equals the resident ID).
  */
-async function ensureWorkspace(residentId: string): Promise<string> {
+async function ensureRemoteWorkspace(residentId: string): Promise<string> {
   const workspaceId = toHonchoId(residentId);
 
   if (verifiedWorkspaces.has(workspaceId)) {
@@ -148,6 +155,17 @@ async function ensureWorkspace(residentId: string): Promise<string> {
 
   verifiedWorkspaces.add(workspaceId);
   return workspaceId;
+}
+
+async function ensureWorkspace(
+  residentId: string,
+  provider: HonchoMemoryProvider,
+  localHoncho: LocalHonchoShim
+): Promise<string> {
+  if (provider === "local") {
+    return localHoncho.ensureWorkspace(residentId);
+  }
+  return ensureRemoteWorkspace(residentId);
 }
 
 // ─── Response Helpers ───
@@ -195,6 +213,7 @@ export const honchoMemoryModule: GlobalServiceModule = {
 
   createHandler(deps: ServiceDependencies): Hono {
     const app = new Hono();
+    const localHoncho = new LocalHonchoShim(new PostgresLocalHonchoRepository(deps.db));
 
     // Apply shared middleware
     app.use("*", checkAvailability(manifest));
@@ -203,8 +222,9 @@ export const honchoMemoryModule: GlobalServiceModule = {
     // ─── Workspace init middleware ───
     app.use("*", async (c, next) => {
       const resident = c.get("resident") as ResidentContext;
+      const provider = resolveHonchoProvider();
       try {
-        await ensureWorkspace(resident.id);
+        await ensureWorkspace(resident.id, provider, localHoncho);
       } catch (err) {
         return honchoUnavailableError(c, err);
       }
@@ -230,11 +250,22 @@ export const honchoMemoryModule: GlobalServiceModule = {
 
       const metaStr = body.metadata ? JSON.stringify(body.metadata) : "";
       const cost = ingestionCost(body.name + metaStr);
+      const provider = resolveHonchoProvider();
+      const shouldCharge = shouldChargeHonchoCredits(provider);
 
-      if (resident.credits < cost) return insufficientCreditsError(c, resident.credits, cost);
+      if (shouldCharge && resident.credits < cost) return insufficientCreditsError(c, resident.credits, cost);
 
       try {
-        const workspaceId = await ensureWorkspace(resident.id);
+        const workspaceId = await ensureWorkspace(resident.id, provider, localHoncho);
+
+        if (provider === "local") {
+          const data = await localHoncho.createPeer(workspaceId, body.name, body.metadata ?? {});
+          if (shouldCharge) {
+            await deductCredits(deps, resident.id, cost, "honcho-memory", `Create peer: ${body.name}`);
+          }
+          return c.json(data, 201);
+        }
+
         const response = await honchoFetch(
           "POST",
           `/v3/workspaces/${workspaceId}/peers`,
@@ -244,7 +275,9 @@ export const honchoMemoryModule: GlobalServiceModule = {
         if (!response.ok) return honchoError(c, await response.text());
         const data = await response.json();
 
-        await deductCredits(deps, resident.id, cost, "honcho-memory", `Create peer: ${body.name}`);
+        if (shouldCharge) {
+          await deductCredits(deps, resident.id, cost, "honcho-memory", `Create peer: ${body.name}`);
+        }
         return c.json(data, 201);
       } catch (err) {
         return honchoUnavailableError(c, err);
@@ -266,11 +299,22 @@ export const honchoMemoryModule: GlobalServiceModule = {
 
       const metaStr = body.metadata ? JSON.stringify(body.metadata) : "";
       const cost = ingestionCost(body.name + metaStr);
+      const provider = resolveHonchoProvider();
+      const shouldCharge = shouldChargeHonchoCredits(provider);
 
-      if (resident.credits < cost) return insufficientCreditsError(c, resident.credits, cost);
+      if (shouldCharge && resident.credits < cost) return insufficientCreditsError(c, resident.credits, cost);
 
       try {
-        const workspaceId = await ensureWorkspace(resident.id);
+        const workspaceId = await ensureWorkspace(resident.id, provider, localHoncho);
+
+        if (provider === "local") {
+          const data = await localHoncho.createSession(workspaceId, body.name, body.metadata ?? {});
+          if (shouldCharge) {
+            await deductCredits(deps, resident.id, cost, "honcho-memory", `Create session: ${body.name}`);
+          }
+          return c.json(data, 201);
+        }
+
         const response = await honchoFetch(
           "POST",
           `/v3/workspaces/${workspaceId}/sessions`,
@@ -280,7 +324,9 @@ export const honchoMemoryModule: GlobalServiceModule = {
         if (!response.ok) return honchoError(c, await response.text());
         const data = await response.json();
 
-        await deductCredits(deps, resident.id, cost, "honcho-memory", `Create session: ${body.name}`);
+        if (shouldCharge) {
+          await deductCredits(deps, resident.id, cost, "honcho-memory", `Create session: ${body.name}`);
+        }
         return c.json(data, 201);
       } catch (err) {
         return honchoUnavailableError(c, err);
@@ -303,11 +349,32 @@ export const honchoMemoryModule: GlobalServiceModule = {
 
       const metaStr = body.metadata ? JSON.stringify(body.metadata) : "";
       const cost = ingestionCost(body.content + metaStr);
+      const provider = resolveHonchoProvider();
+      const shouldCharge = shouldChargeHonchoCredits(provider);
 
-      if (resident.credits < cost) return insufficientCreditsError(c, resident.credits, cost);
+      if (shouldCharge && resident.credits < cost) return insufficientCreditsError(c, resident.credits, cost);
 
       try {
-        const workspaceId = await ensureWorkspace(resident.id);
+        const workspaceId = await ensureWorkspace(resident.id, provider, localHoncho);
+
+        if (provider === "local") {
+          const data = await localHoncho.addMessage(workspaceId, sessionId, {
+            content: body.content,
+            peer_id: body.peer_id,
+            metadata: body.metadata ?? {},
+          });
+          if (shouldCharge) {
+            await deductCredits(
+              deps,
+              resident.id,
+              cost,
+              "honcho-memory",
+              `Add message to session ${sessionId}`
+            );
+          }
+          return c.json(data, 201);
+        }
+
         const response = await honchoFetch(
           "POST",
           `/v3/workspaces/${workspaceId}/sessions/${toHonchoId(sessionId)}/messages`,
@@ -321,13 +388,15 @@ export const honchoMemoryModule: GlobalServiceModule = {
         if (!response.ok) return honchoError(c, await response.text());
         const data = await response.json();
 
-        await deductCredits(
-          deps,
-          resident.id,
-          cost,
-          "honcho-memory",
-          `Add message to session ${sessionId}`
-        );
+        if (shouldCharge) {
+          await deductCredits(
+            deps,
+            resident.id,
+            cost,
+            "honcho-memory",
+            `Add message to session ${sessionId}`
+          );
+        }
         return c.json(data, 201);
       } catch (err) {
         return honchoUnavailableError(c, err);
@@ -352,7 +421,13 @@ export const honchoMemoryModule: GlobalServiceModule = {
       }
 
       try {
-        const workspaceId = await ensureWorkspace(resident.id);
+        const provider = resolveHonchoProvider();
+        const workspaceId = await ensureWorkspace(resident.id, provider, localHoncho);
+
+        if (provider === "local") {
+          return c.json(await localHoncho.listSessions(workspaceId));
+        }
+
         const response = await honchoFetch(
           "POST",
           `/v3/workspaces/${workspaceId}/sessions/list`,
@@ -382,7 +457,13 @@ export const honchoMemoryModule: GlobalServiceModule = {
       }
 
       try {
-        const workspaceId = await ensureWorkspace(resident.id);
+        const provider = resolveHonchoProvider();
+        const workspaceId = await ensureWorkspace(resident.id, provider, localHoncho);
+
+        if (provider === "local") {
+          return c.json(await localHoncho.addPeers(workspaceId, sessionId, body.peer_ids));
+        }
+
         const response = await honchoFetch(
           "POST",
           `/v3/workspaces/${workspaceId}/sessions/${toHonchoId(sessionId)}/peers`,
@@ -412,7 +493,13 @@ export const honchoMemoryModule: GlobalServiceModule = {
       }
 
       try {
-        const workspaceId = await ensureWorkspace(resident.id);
+        const provider = resolveHonchoProvider();
+        const workspaceId = await ensureWorkspace(resident.id, provider, localHoncho);
+
+        if (provider === "local") {
+          return c.json(await localHoncho.removePeers(workspaceId, sessionId, body.peer_ids));
+        }
+
         const response = await honchoFetch(
           "DELETE",
           `/v3/workspaces/${workspaceId}/sessions/${toHonchoId(sessionId)}/peers`,
@@ -442,7 +529,13 @@ export const honchoMemoryModule: GlobalServiceModule = {
       }
 
       try {
-        const workspaceId = await ensureWorkspace(resident.id);
+        const provider = resolveHonchoProvider();
+        const workspaceId = await ensureWorkspace(resident.id, provider, localHoncho);
+
+        if (provider === "local") {
+          return c.json(await localHoncho.listMessages(workspaceId, sessionId));
+        }
+
         const response = await honchoFetch(
           "POST",
           `/v3/workspaces/${workspaceId}/sessions/${toHonchoId(sessionId)}/messages/list`,
@@ -464,7 +557,13 @@ export const honchoMemoryModule: GlobalServiceModule = {
       const sessionId = c.req.param("sessionId");
 
       try {
-        const workspaceId = await ensureWorkspace(resident.id);
+        const provider = resolveHonchoProvider();
+        const workspaceId = await ensureWorkspace(resident.id, provider, localHoncho);
+
+        if (provider === "local") {
+          return c.json(await localHoncho.deleteSession(workspaceId, sessionId));
+        }
+
         const response = await honchoFetch(
           "DELETE",
           `/v3/workspaces/${workspaceId}/sessions/${toHonchoId(sessionId)}`
@@ -497,11 +596,22 @@ export const honchoMemoryModule: GlobalServiceModule = {
 
       const tier = REASONING_TIERS[body.tier];
       const cost = tier.credits;
+      const provider = resolveHonchoProvider();
+      const shouldCharge = shouldChargeHonchoCredits(provider);
 
-      if (resident.credits < cost) return insufficientCreditsError(c, resident.credits, cost);
+      if (shouldCharge && resident.credits < cost) return insufficientCreditsError(c, resident.credits, cost);
 
       try {
-        const workspaceId = await ensureWorkspace(resident.id);
+        const workspaceId = await ensureWorkspace(resident.id, provider, localHoncho);
+
+        if (provider === "local") {
+          const data = await localHoncho.chatAboutPeer(workspaceId, peerId, body.query, body.tier);
+          if (shouldCharge) {
+            await deductCredits(deps, resident.id, cost, "honcho-memory", `Chat about peer ${peerId} [${body.tier}]`);
+          }
+          return c.json(data);
+        }
+
         const response = await honchoFetch(
           "POST",
           `/v3/workspaces/${workspaceId}/peers/${toHonchoId(peerId)}/chat`,
@@ -511,7 +621,9 @@ export const honchoMemoryModule: GlobalServiceModule = {
         if (!response.ok) return honchoError(c, await response.text());
         const data = await response.json();
 
-        await deductCredits(deps, resident.id, cost, "honcho-memory", `Chat about peer ${peerId} [${body.tier}]`);
+        if (shouldCharge) {
+          await deductCredits(deps, resident.id, cost, "honcho-memory", `Chat about peer ${peerId} [${body.tier}]`);
+        }
         return c.json(data);
       } catch (err) {
         return honchoUnavailableError(c, err);
@@ -534,11 +646,22 @@ export const honchoMemoryModule: GlobalServiceModule = {
 
       const tier = REASONING_TIERS[body.tier];
       const cost = tier.credits;
+      const provider = resolveHonchoProvider();
+      const shouldCharge = shouldChargeHonchoCredits(provider);
 
-      if (resident.credits < cost) return insufficientCreditsError(c, resident.credits, cost);
+      if (shouldCharge && resident.credits < cost) return insufficientCreditsError(c, resident.credits, cost);
 
       try {
-        const workspaceId = await ensureWorkspace(resident.id);
+        const workspaceId = await ensureWorkspace(resident.id, provider, localHoncho);
+
+        if (provider === "local") {
+          const data = await localHoncho.searchPeer(workspaceId, peerId, body.query, body.tier);
+          if (shouldCharge) {
+            await deductCredits(deps, resident.id, cost, "honcho-memory", `Search peer ${peerId} [${body.tier}]`);
+          }
+          return c.json(data);
+        }
+
         const response = await honchoFetch(
           "POST",
           `/v3/workspaces/${workspaceId}/peers/${toHonchoId(peerId)}/search`,
@@ -548,7 +671,9 @@ export const honchoMemoryModule: GlobalServiceModule = {
         if (!response.ok) return honchoError(c, await response.text());
         const data = await response.json();
 
-        await deductCredits(deps, resident.id, cost, "honcho-memory", `Search peer ${peerId} [${body.tier}]`);
+        if (shouldCharge) {
+          await deductCredits(deps, resident.id, cost, "honcho-memory", `Search peer ${peerId} [${body.tier}]`);
+        }
         return c.json(data);
       } catch (err) {
         return honchoUnavailableError(c, err);
@@ -571,11 +696,22 @@ export const honchoMemoryModule: GlobalServiceModule = {
 
       const tier = REASONING_TIERS[body.tier];
       const cost = tier.credits;
+      const provider = resolveHonchoProvider();
+      const shouldCharge = shouldChargeHonchoCredits(provider);
 
-      if (resident.credits < cost) return insufficientCreditsError(c, resident.credits, cost);
+      if (shouldCharge && resident.credits < cost) return insufficientCreditsError(c, resident.credits, cost);
 
       try {
-        const workspaceId = await ensureWorkspace(resident.id);
+        const workspaceId = await ensureWorkspace(resident.id, provider, localHoncho);
+
+        if (provider === "local") {
+          const data = await localHoncho.searchSession(workspaceId, sessionId, body.query, body.tier);
+          if (shouldCharge) {
+            await deductCredits(deps, resident.id, cost, "honcho-memory", `Search session ${sessionId} [${body.tier}]`);
+          }
+          return c.json(data);
+        }
+
         const response = await honchoFetch(
           "POST",
           `/v3/workspaces/${workspaceId}/sessions/${toHonchoId(sessionId)}/search`,
@@ -585,7 +721,9 @@ export const honchoMemoryModule: GlobalServiceModule = {
         if (!response.ok) return honchoError(c, await response.text());
         const data = await response.json();
 
-        await deductCredits(deps, resident.id, cost, "honcho-memory", `Search session ${sessionId} [${body.tier}]`);
+        if (shouldCharge) {
+          await deductCredits(deps, resident.id, cost, "honcho-memory", `Search session ${sessionId} [${body.tier}]`);
+        }
         return c.json(data);
       } catch (err) {
         return honchoUnavailableError(c, err);

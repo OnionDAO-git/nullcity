@@ -51,6 +51,33 @@ Default tier is `low` if not specified. Dreaming (background inference) is inclu
 - **Location:** Everywhere (`*`)
 - **Rate limit:** 120 requests per minute
 
+## Local Demo Provider
+
+In local development, this service uses a Postgres-backed demo shim unless
+`HONCHO_API_URL`, `HONCHO_API_KEY`, or `HONCHO_MEMORY_PROVIDER=honcho` is set.
+The shim is Honcho-compatible at the Null City service boundary: it stores
+workspaces, peers, sessions, session peers, and messages in `local_honcho_*`
+tables, then returns recent attributed memories from `/peers/:id/chat` and
+search results from the search endpoints.
+
+The local shim is free by default. Set `HONCHO_LOCAL_CHARGING=1` to exercise the
+same credit deductions used by real Honcho calls.
+
+Provider selection:
+
+| Environment | Provider |
+|-------------|----------|
+| No Honcho env vars | Local Postgres demo shim |
+| `HONCHO_MEMORY_PROVIDER=local` | Local Postgres demo shim |
+| `HONCHO_MEMORY_PROVIDER=honcho` | Real Honcho API |
+| `HONCHO_API_URL` or `HONCHO_API_KEY` set | Real Honcho API |
+
+Implementation note for humans and agents: callers should depend only on the
+`honcho-memory` endpoints. Do not make Spark or resident code branch on the
+active provider. The shim is API-compatible for Null City's current memory
+calls, but it is not full Honcho social cognition; it returns deterministic
+recent-memory summaries and search hits.
+
 ## Recommended Workflow
 
 ```

@@ -1,7 +1,7 @@
 // ─── WebSocket Store (Svelte 5 runes) ───
 
 import { locationStore } from './location.svelte';
-import { normalizeRoomSocketMessage } from './location-response';
+import { normalizePresenceSocketMessage, normalizeRoomSocketMessage } from './location-response';
 
 type WsStatus = 'disconnected' | 'connecting' | 'connected';
 
@@ -74,8 +74,11 @@ function createWebSocketStore() {
 
       case 'resident_entered':
       case 'resident_left':
+      case 'visitor_entered':
+      case 'visitor_left':
+        locationStore.addMessage(normalizePresenceSocketMessage(msg));
         // Refresh location data to get updated resident list
-        locationStore.explore();
+        locationStore.refreshLocation().catch(console.error);
         break;
 
       case 'location_update':

@@ -54,6 +54,8 @@ app.get("/ws", (c) =>
         "room_message",
         "resident_entered",
         "resident_left",
+        "visitor_entered",
+        "visitor_left",
         "print_request",
         "activity_update",
         "error",

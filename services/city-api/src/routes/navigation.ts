@@ -114,6 +114,7 @@ navigation.post(
       await eventBus.publish(SUBJECTS.RESIDENT_MOVED, {
         type: "resident.moved",
         residentId: resident.id,
+        name: resident.name,
         from: previousLocation,
         to: target,
         timestamp: new Date().toISOString(),

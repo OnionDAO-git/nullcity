@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  normalizePresenceSocketMessage,
   normalizeLocationResponse,
   normalizeRoomChatResponse,
   normalizeRoomSocketMessage,
@@ -113,6 +114,45 @@ describe('visitor location response normalization', () => {
       fromType: 'resident',
       content: 'I heard you.',
       timestamp: '2026-04-30T16:45:00.000Z',
+      isWhisper: false,
+    });
+  });
+
+  test('builds local status messages from movement websocket events', () => {
+    expect(
+      normalizePresenceSocketMessage({
+        type: 'resident_entered',
+        residentId: 'vera-7301',
+        name: 'Vera',
+        from: '8b31c212-5b12-4ad3-88de-5f963da330a4',
+        fromName: 'Lantern Room',
+        to: 'null-city-commons',
+        toName: 'The Commons',
+        timestamp: '2026-04-30T23:55:00.000Z',
+      }),
+    ).toEqual({
+      id: 'presence-resident_entered-vera-7301-2026-04-30T23:55:00.000Z',
+      from: 'system',
+      fromType: 'system',
+      content: 'Vera entered from Lantern Room.',
+      timestamp: '2026-04-30T23:55:00.000Z',
+      isWhisper: false,
+    });
+
+    expect(
+      normalizePresenceSocketMessage({
+        type: 'visitor_left',
+        visitorId: 'visitor-1234',
+        name: 'James',
+        to: 'Machine Garden',
+        timestamp: '2026-04-30T23:56:00.000Z',
+      }),
+    ).toEqual({
+      id: 'presence-visitor_left-visitor-1234-2026-04-30T23:56:00.000Z',
+      from: 'system',
+      fromType: 'system',
+      content: 'James exited to Machine Garden.',
+      timestamp: '2026-04-30T23:56:00.000Z',
       isWhisper: false,
     });
   });

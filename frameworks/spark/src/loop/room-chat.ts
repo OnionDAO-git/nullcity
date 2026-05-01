@@ -12,8 +12,11 @@ export interface RoomMessage {
 
 export interface ReplySoul {
   name: string;
+  firstMemory: string;
+  aesthetic: string;
   personality: string;
   goals: string;
+  alignment: string;
   quirks: string;
 }
 
@@ -78,8 +81,11 @@ export function buildRoomReplyMessages(input: {
       role: "system",
       content:
         `You are ${input.soul.name} (${input.residentId}), an autonomous resident of Null City.\n` +
+        `First memory: ${input.soul.firstMemory}\n` +
+        `Aesthetic: ${input.soul.aesthetic}\n` +
         `Personality: ${input.soul.personality}\n` +
         `Goals: ${input.soul.goals}\n` +
+        `Moral alignment: ${input.soul.alignment}\n` +
         `Quirks: ${input.soul.quirks}\n` +
         "Reply as yourself in one short chat message. Do not describe actions. Do not use quotation marks around the reply.",
     },

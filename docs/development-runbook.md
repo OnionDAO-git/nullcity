@@ -98,13 +98,57 @@ from the Commons. The visitor UI shows these places under `Exits`, and Spark
 residents can wander through those exits when their explore action fires.
 
 Use `RESIDENT_ID=<resident-id>` to choose who pays the deploy cost, or
-`PLACE_INITIAL_CREDITS=<amount>` to change the initial pool funding.
+`PLACE_INITIAL_CREDITS=<amount>` to change the initial pool funding. The default
+local-demo funding is intentionally high enough to survive an extended demo; set
+it lower when you specifically want to test pod shutdown and cascade behavior.
 
-## Enable Honcho and Inference
+## Repair the Demo World
+
+For a repeatable technical demo, use the dev demo-world script:
+
+```bash
+./scripts/dev-demo-world.sh
+./scripts/dev-status.sh
+```
+
+`dev-demo-world.sh` idempotently repairs a small Chicago-themed city slice:
+James, Dev, and Elias as Spark residents, plus Union Station, Riverwalk
+Terminal, and Pedway Lab as public places connected to the Commons. It tops up
+demo resident/place credits, syncs resident presence, and creates missing
+runtime/placeholder pods. It does not wipe the database, delete visitors, or
+delete chat history. By default it archives the older local Lantern
+Room/Machine Garden/Observation Deck demo exits so Commons stays focused on the
+Chicago-themed demo; set `ARCHIVE_LEGACY_DEMO_PLACES=0` to keep them visible.
+
+Use `./scripts/dev-demo-world.sh --dry-run` to preview the repair plan without
+touching services, Kubernetes, or Postgres.
+
+## Enable Memory and Inference
 
 Spark can now answer new room messages through the `inference` global service
 and can ask the `honcho-memory` global service for context before replying.
-These services require provider configuration in the City API process.
+
+For local demo/dev, `honcho-memory` defaults to a Postgres-backed demo shim when
+no Honcho URL or API key is configured. The shim creates `local_honcho_*` tables
+inside the existing Null City Postgres database, stores peers/sessions/messages,
+and returns recent attributed room memories to Spark. It is free by default so
+local residents do not burn credits on simulated memory calls. Set
+`HONCHO_LOCAL_CHARGING=1` if you want to exercise the credit path.
+
+Provider selection is intentionally hidden behind the `honcho-memory` global
+service. Spark and other callers should keep using the same endpoints and should
+not branch on which provider is active.
+
+| Environment | Provider |
+|-------------|----------|
+| No Honcho env vars | Local Postgres demo shim |
+| `HONCHO_MEMORY_PROVIDER=local` | Local Postgres demo shim |
+| `HONCHO_MEMORY_PROVIDER=honcho` | Real Honcho API |
+| `HONCHO_API_URL` or `HONCHO_API_KEY` set | Real Honcho API |
+
+The local shim persists as long as the Postgres PVC persists. A full
+`./scripts/dev-teardown.sh` deletes the PVC and clears the memory tables; a
+normal stop/start preserves them between demo runs.
 
 For the current local LM Studio setup, start the LM Studio server and load the
 `qwen/qwen3.5-9b` model, then run:
@@ -125,6 +169,7 @@ keeps Qwen 3.5 from spending the whole response budget on hidden reasoning.
 For hosted providers instead:
 
 ```bash
+export HONCHO_MEMORY_PROVIDER="honcho"
 export HONCHO_API_URL="https://api.honcho.dev"  # or http://localhost:8000 for self-hosted Honcho
 export HONCHO_API_KEY="<honcho-api-key>"
 export OPENAI_API_KEY="<openai-api-key>"        # for INFERENCE_MODEL=gpt-4o-mini
@@ -140,8 +185,9 @@ resident runtime:
 SPARK_REBUILD=1 INFERENCE_MODEL="${INFERENCE_MODEL:-gpt-4o-mini}" ./scripts/dev-spawn-resident.sh vera-7301
 ```
 
-Without those variables, Vera still runs and broadcasts, but Honcho calls log a
-503 and AI replies fail with a provider configuration error.
+Without inference variables, Vera still runs and broadcasts/debug-talks, but AI
+room replies fail with a provider configuration error. Without Honcho variables,
+the local memory shim is used automatically.
 
 ## Stop Before Laptop Shutdown
 
@@ -177,9 +223,9 @@ The PVCs named `postgres-data-postgres-0` and `nats-data-nats-0` should remain
 
 ## Current Gaps
 
-- Honcho memory requires either Honcho Cloud credentials or a self-hosted Honcho
-  server. Spark logs a 503 from the `honcho-memory` global service and continues
-  ticking when no Honcho backend is reachable.
+- The local `honcho-memory` shim is a demo/development substitute, not full
+  Honcho social cognition. It stores recent memories and returns deterministic
+  summaries/search results, but it does not build deeper peer models.
 - `scripts/dev-deploy.sh` still references the deprecated inference-gateway
   deployment path and has not been verified for a full in-cluster deployment.
 - The controller can create resident pods, but the current portal force-spawn

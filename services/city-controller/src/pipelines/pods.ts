@@ -6,11 +6,11 @@
 // - Syncs K8s pod state with DB
 // - Processes cascading shutdowns
 
-import { eq } from "drizzle-orm";
-import { db, deployedPods, residentLocations, messages } from "@worldbox/db";
+import { eq, inArray } from "drizzle-orm";
+import { db, deployedPods, residentLocations, messages, residents, visitors } from "@worldbox/db";
 import type { EventBus } from "@worldbox/events";
 import { SUBJECTS } from "@worldbox/events";
-import type { PodShutdownEvent, ConnectionRemovedEvent } from "@worldbox/types";
+import type { PodShutdownEvent, ConnectionRemovedEvent, ResidentMovedEvent, VisitorMovedEvent } from "@worldbox/types";
 import { k8sApi } from "../k8s.js";
 import {
   cascadeShutdown,
@@ -64,10 +64,22 @@ async function shutdownPod(
 
   // 1. Notify residents at the location
   const residentsPresent = await getResidentsAtLocation(podId);
+  const residentNames = new Map<string, string>();
+  if (residentsPresent.length > 0) {
+    const residentRows = await db
+      .select({ id: residents.id, name: residents.name })
+      .from(residents)
+      .where(inArray(residents.id, residentsPresent));
+    for (const resident of residentRows) {
+      residentNames.set(resident.id, resident.name);
+    }
+  }
   const now = new Date();
 
   for (const residentId of residentsPresent) {
     try {
+      const homeLocation = `${CONFIG.NAMESPACE_HOUSING}/${residentId}`;
+
       await db.insert(messages).values({
         id: `msg-pod-shutdown-${podId}-${residentId}-${now.getTime()}`,
         type: "system",
@@ -77,16 +89,64 @@ async function shutdownPod(
         content: `LOCATION SHUTTING DOWN: ${pod.name} (${podId}) is shutting down due to ${reason}. You must leave immediately.`,
       });
 
-      // Move resident back to their home
-      const homeLocation = `${CONFIG.NAMESPACE_HOUSING}/${residentId}`;
-      await db
-        .update(residentLocations)
-        .set({ location: homeLocation, enteredAt: now })
-        .where(eq(residentLocations.residentId, residentId));
+      await Promise.all([
+        db
+          .update(residents)
+          .set({ currentLocation: homeLocation })
+          .where(eq(residents.id, residentId)),
+        db
+          .update(residentLocations)
+          .set({ location: homeLocation, enteredAt: now })
+          .where(eq(residentLocations.residentId, residentId)),
+      ]);
+
+      const movedEvent: ResidentMovedEvent = {
+        type: "resident.moved",
+        residentId,
+        name: residentNames.get(residentId) ?? residentId,
+        from: podId,
+        to: homeLocation,
+        timestamp: now.toISOString(),
+      };
+      await eventBus.publish(SUBJECTS.RESIDENT_MOVED, movedEvent).catch((err) => {
+        log.warn(`Failed to publish resident relocation event for ${residentId}`, { error: String(err) });
+      });
 
       log.info(`Relocated resident ${residentId} from ${podId} to home`);
     } catch (err) {
       log.error(`Failed to notify/relocate resident ${residentId} from pod ${podId}`, {
+        error: String(err),
+      });
+    }
+  }
+
+  const visitorsPresent = await db
+    .select({ id: visitors.id, displayName: visitors.displayName })
+    .from(visitors)
+    .where(eq(visitors.currentLocation, podId));
+
+  for (const visitor of visitorsPresent) {
+    try {
+      await db
+        .update(visitors)
+        .set({ currentLocation: CONFIG.NAMESPACE_COMMONS })
+        .where(eq(visitors.id, visitor.id));
+
+      const movedEvent: VisitorMovedEvent = {
+        type: "visitor.moved",
+        visitorId: visitor.id,
+        name: visitor.displayName,
+        from: podId,
+        to: CONFIG.NAMESPACE_COMMONS,
+        timestamp: now.toISOString(),
+      };
+      await eventBus.publish(SUBJECTS.VISITOR_MOVED, movedEvent).catch((err) => {
+        log.warn(`Failed to publish visitor relocation event for ${visitor.id}`, { error: String(err) });
+      });
+
+      log.info(`Relocated visitor ${visitor.id} from ${podId} to commons`);
+    } catch (err) {
+      log.error(`Failed to relocate visitor ${visitor.id} from pod ${podId}`, {
         error: String(err),
       });
     }
