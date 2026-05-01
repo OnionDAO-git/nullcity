@@ -74,6 +74,7 @@ export interface RoomMessageEvent {
   type: "room_message";
   messageId?: string;
   from: string;
+  fromName?: string;
   content: string;
   timestamp: string;
 }

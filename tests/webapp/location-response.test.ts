@@ -80,6 +80,24 @@ describe('visitor location response normalization', () => {
     ]);
   });
 
+  test('uses display names for portal room chat senders when provided', () => {
+    const messages = normalizeRoomChatResponse({
+      location: 'null-city-commons',
+      messages: [
+        {
+          id: 'msg-dev',
+          type: 'broadcast',
+          from: 'dev-962',
+          fromName: 'Dev',
+          content: 'Checking the city map.',
+          timestamp: '2026-04-28T22:00:10.000Z',
+        },
+      ],
+    });
+
+    expect(messages[0]?.from).toBe('Dev');
+  });
+
   test('builds a local message from the send response', () => {
     const message = normalizeSentChatResponse(
       {
@@ -113,6 +131,26 @@ describe('visitor location response normalization', () => {
       from: 'vera-7301',
       fromType: 'resident',
       content: 'I heard you.',
+      timestamp: '2026-04-30T16:45:00.000Z',
+      isWhisper: false,
+    });
+  });
+
+  test('uses display names for live room websocket senders when provided', () => {
+    expect(
+      normalizeRoomSocketMessage({
+        type: 'room_message',
+        messageId: 'msg-live-dev',
+        from: 'dev-962',
+        fromName: 'Dev',
+        content: 'I checked the exits.',
+        timestamp: '2026-04-30T16:45:00.000Z',
+      }),
+    ).toEqual({
+      id: 'msg-live-dev',
+      from: 'Dev',
+      fromType: 'resident',
+      content: 'I checked the exits.',
       timestamp: '2026-04-30T16:45:00.000Z',
       isWhisper: false,
     });

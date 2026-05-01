@@ -42,6 +42,11 @@ import type {
   ServerMessage,
 } from "./portal-session.js";
 
+async function messageSenderDisplayName(senderId: string): Promise<string> {
+  const { senderDisplayName } = await import("../services/display-name.js");
+  return senderDisplayName(senderId);
+}
+
 async function locationDisplayName(locationId: string): Promise<string> {
   if (locationId === "null-city-commons") return "The Commons";
   if (locationId === "null-city-housing") return "Housing District";
@@ -222,11 +227,12 @@ async function handleVisitorMoved(event: VisitorMovedEvent): Promise<void> {
   });
 }
 
-function handleMessageBroadcast(event: MessageBroadcastEvent): void {
+async function handleMessageBroadcast(event: MessageBroadcastEvent): Promise<void> {
   const roomMsg: RoomMessageEvent = {
     type: "room_message",
     messageId: event.messageId,
     from: event.from,
+    fromName: await messageSenderDisplayName(event.from),
     content: event.content,
     timestamp: event.timestamp,
   };
@@ -239,12 +245,13 @@ function handleMessageBroadcast(event: MessageBroadcastEvent): void {
   });
 }
 
-function handleMessageDirect(event: MessageDirectEvent): void {
+async function handleMessageDirect(event: MessageDirectEvent): Promise<void> {
   // If the recipient is a visitor, forward to them
   if (event.to.startsWith("visitor-")) {
     sendToVisitor(event.to, {
       type: "room_message",
       from: event.from,
+      fromName: await messageSenderDisplayName(event.from),
       content: event.content,
       timestamp: event.timestamp,
     });
@@ -281,10 +288,10 @@ export async function initEventForwarding(eventBus: EventBus): Promise<void> {
           await handleVisitorMoved(event as VisitorMovedEvent);
           break;
         case "message.broadcast":
-          handleMessageBroadcast(event as MessageBroadcastEvent);
+          await handleMessageBroadcast(event as MessageBroadcastEvent);
           break;
         case "message.direct":
-          handleMessageDirect(event as MessageDirectEvent);
+          await handleMessageDirect(event as MessageDirectEvent);
           break;
 
         // All other events get forwarded to dashboards

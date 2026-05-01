@@ -34,6 +34,7 @@ import {
   type VisitorProfile,
 } from "../services/visitor.js";
 import { updateVisitorConnectionLocation } from "../services/portal.js";
+import { senderDisplayNames } from "../services/display-name.js";
 
 export const visitorPortalRoutes = new Hono();
 
@@ -331,6 +332,7 @@ visitorPortalRoutes.get("/room/chat", async (c) => {
     .orderBy(desc(messages.timestamp))
     .limit(limit)
     .offset(offset);
+  const fromNames = await senderDisplayNames(rows.map((r) => r.fromId));
 
   return c.json({
     location: visitor.currentLocation,
@@ -338,6 +340,7 @@ visitorPortalRoutes.get("/room/chat", async (c) => {
       id: r.id,
       type: r.type,
       from: r.fromId,
+      fromName: fromNames.get(r.fromId) ?? r.fromId,
       content: r.content,
       timestamp: r.timestamp.toISOString(),
     })),

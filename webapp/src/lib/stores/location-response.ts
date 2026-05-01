@@ -43,8 +43,15 @@ function fromType(value: Record<string, unknown>): 'resident' | 'visitor' {
   const explicit = stringValue(value.fromType);
   if (explicit === 'resident' || explicit === 'visitor') return explicit;
 
-  const from = stringValue(value.from, stringValue(value.fromId));
+  const from = stringValue(value.fromId, stringValue(value.from));
   return from.startsWith('visitor-') ? 'visitor' : 'resident';
+}
+
+function senderLabel(value: Record<string, unknown>): string {
+  return stringValue(
+    value.fromName,
+    stringValue(value.displayName, stringValue(value.from, stringValue(value.fromId, 'unknown'))),
+  );
 }
 
 function presenceActorId(value: Record<string, unknown>): string {
@@ -122,7 +129,7 @@ export function normalizeRoomChatResponse(response: unknown): ChatMessage[] {
           message.id,
           stringValue(message.messageId, `${timestamp}-${index}`),
         ),
-        from: stringValue(message.from, stringValue(message.fromId, 'unknown')),
+        from: senderLabel(message),
         fromType: fromType(message),
         content: stringValue(message.content),
         timestamp,
@@ -159,7 +166,7 @@ export function normalizeRoomSocketMessage(message: unknown): ChatMessage {
       body.messageId,
       stringValue(body.id, `${timestamp}-${stringValue(body.from, 'unknown')}`),
     ),
-    from: stringValue(body.from, stringValue(body.fromId, 'unknown')),
+    from: senderLabel(body),
     fromType: fromType(body),
     content: stringValue(body.content),
     timestamp,
