@@ -67,6 +67,7 @@ describe("dev demo scripts", () => {
     expect(output).toContain("services");
     expect(output).toContain("residents");
     expect(output).toContain("places");
+    expect(output).toContain("LOCAL_INFERENCE_ENABLE_THINKING");
   });
 
   test("dev-reset-db has a help mode that explains reset vs teardown", () => {

@@ -4,6 +4,7 @@ const originalFetch = globalThis.fetch;
 const originalLocalInferenceModel = process.env.LOCAL_INFERENCE_MODEL;
 const originalLocalInferenceUrl = process.env.LOCAL_INFERENCE_URL;
 const originalLocalReasoningEffort = process.env.LOCAL_REASONING_EFFORT;
+const originalLocalInferenceEnableThinking = process.env.LOCAL_INFERENCE_ENABLE_THINKING;
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
@@ -24,6 +25,12 @@ afterEach(() => {
     delete process.env.LOCAL_REASONING_EFFORT;
   } else {
     process.env.LOCAL_REASONING_EFFORT = originalLocalReasoningEffort;
+  }
+
+  if (originalLocalInferenceEnableThinking === undefined) {
+    delete process.env.LOCAL_INFERENCE_ENABLE_THINKING;
+  } else {
+    process.env.LOCAL_INFERENCE_ENABLE_THINKING = originalLocalInferenceEnableThinking;
   }
 });
 
@@ -87,5 +94,65 @@ describe('local inference provider configuration', () => {
     ]);
 
     expect(requestBody?.reasoning_effort).toBe('none');
+  });
+
+  test('disables local model thinking by default for Qwen-compatible servers', async () => {
+    process.env.LOCAL_INFERENCE_URL = 'http://127.0.0.1:1234';
+    delete process.env.LOCAL_INFERENCE_ENABLE_THINKING;
+
+    const { localProvider } = await import(
+      '../../packages/global-services/src/services/inference/providers/local'
+    );
+
+    let requestBody: Record<string, unknown> | undefined;
+    globalThis.fetch = (async (_url, init) => {
+      requestBody = JSON.parse(init?.body as string);
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: 'Hello from Vera.' } }],
+          usage: { prompt_tokens: 3, completion_tokens: 4, total_tokens: 7 },
+        }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      );
+    }) as typeof fetch;
+
+    await localProvider.complete('qwen3.6', [
+      { role: 'user', content: 'hello' },
+    ]);
+
+    expect(requestBody?.chat_template_kwargs).toEqual({ enable_thinking: false });
+  });
+
+  test('allows local model thinking to be enabled explicitly', async () => {
+    process.env.LOCAL_INFERENCE_URL = 'http://127.0.0.1:1234';
+    process.env.LOCAL_INFERENCE_ENABLE_THINKING = 'true';
+
+    const { localProvider } = await import(
+      '../../packages/global-services/src/services/inference/providers/local'
+    );
+
+    let requestBody: Record<string, unknown> | undefined;
+    globalThis.fetch = (async (_url, init) => {
+      requestBody = JSON.parse(init?.body as string);
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: 'Hello from Vera.' } }],
+          usage: { prompt_tokens: 3, completion_tokens: 4, total_tokens: 7 },
+        }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      );
+    }) as typeof fetch;
+
+    await localProvider.complete('qwen3.6', [
+      { role: 'user', content: 'hello' },
+    ]);
+
+    expect(requestBody?.chat_template_kwargs).toEqual({ enable_thinking: true });
   });
 });

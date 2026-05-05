@@ -32,6 +32,13 @@ function getLocalApiUrl(): string {
   return normalizeLocalInferenceUrl(process.env.LOCAL_INFERENCE_URL ?? DEFAULT_LOCAL_API_URL);
 }
 
+function getLocalThinkingEnabled(): boolean {
+  const configured = process.env.LOCAL_INFERENCE_ENABLE_THINKING?.trim().toLowerCase();
+  if (!configured) return false;
+
+  return ["1", "true", "yes", "on"].includes(configured);
+}
+
 export const localProvider: Provider = {
   name: "local",
   models: getLocalProviderModels(),
@@ -49,6 +56,9 @@ export const localProvider: Provider = {
     const body: Record<string, unknown> = {
       model,
       messages: apiMessages,
+      chat_template_kwargs: {
+        enable_thinking: getLocalThinkingEnabled(),
+      },
     };
 
     if (options?.maxTokens !== undefined) {

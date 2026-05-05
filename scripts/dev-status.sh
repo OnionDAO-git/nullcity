@@ -30,6 +30,11 @@ Environment:
   API_URL              City API URL. Defaults to http://localhost:3001
   PORTAL_URL           Portal Gateway URL. Defaults to http://localhost:3002
   WEB_URL              Web UI URL. Defaults to http://127.0.0.1:5173/visit
+  LOCAL_INFERENCE_URL  OpenAI-compatible local/hosted base URL.
+  LOCAL_INFERENCE_MODEL
+                       Model ID exposed by the local/hosted endpoint.
+  LOCAL_INFERENCE_ENABLE_THINKING
+                       Set true to allow Qwen thinking. Defaults to false.
   CORE_NAMESPACE       Core namespace. Defaults to null-city-core
   HOUSING_NAMESPACE    Housing namespace. Defaults to null-city-housing
   RESIDENTS_NAMESPACE  Resident-built places namespace. Defaults to null-city-residents
@@ -63,6 +68,15 @@ check_http() {
     ok "$label"
   else
     warn "$label" "DOWN (${code:-no response})"
+  fi
+}
+
+local_inference_models_url() {
+  local trimmed="${1%/}"
+  if [[ "$trimmed" == */v1 ]]; then
+    echo "$trimmed/models"
+  else
+    echo "$trimmed/v1/models"
   fi
 }
 
@@ -114,8 +128,9 @@ else
 fi
 
 if [[ -n "${LOCAL_INFERENCE_URL:-}" ]]; then
-  check_http "local inference" "${LOCAL_INFERENCE_URL%/}/v1/models"
+  check_http "local inference" "$(local_inference_models_url "$LOCAL_INFERENCE_URL")"
   warn "inference model" "${LOCAL_INFERENCE_MODEL:-${INFERENCE_MODEL:-unspecified}}"
+  warn "inference thinking" "${LOCAL_INFERENCE_ENABLE_THINKING:-false}"
 else
   warn "local inference" "LOCAL_INFERENCE_URL not set in this shell"
 fi

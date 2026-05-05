@@ -178,15 +178,29 @@ For the current local LM Studio setup, start the LM Studio server and load the
 ```bash
 export LOCAL_INFERENCE_URL="http://127.0.0.1:1234"
 export LOCAL_INFERENCE_MODEL="qwen/qwen3.5-9b"
-export LOCAL_REASONING_EFFORT="none"
+export LOCAL_INFERENCE_ENABLE_THINKING="false"
 export INFERENCE_MODEL="$LOCAL_INFERENCE_MODEL"
 
 ./scripts/dev-all.sh
 ```
 
 `LOCAL_INFERENCE_URL` can be the base URL copied from LM Studio; the local
-provider expands it to `/v1/chat/completions`. `LOCAL_REASONING_EFFORT=none`
-keeps Qwen 3.5 from spending the whole response budget on hidden reasoning.
+provider expands it to `/v1/chat/completions`. Thinking is disabled by default
+because it is expensive for multi-resident demos and some Qwen/vLLM endpoints
+return hidden reasoning separately from visible chat content. Set
+`LOCAL_INFERENCE_ENABLE_THINKING=true` only when deliberately testing richer
+agent deliberation.
+
+For the temporary Akash/vLLM demo endpoint, use:
+
+```bash
+export LOCAL_INFERENCE_URL="http://1r5gupmec9evtdc5ph3d0arnk4.ingress.h200.atl.val.akash.pub/v1"
+export LOCAL_INFERENCE_MODEL="qwen3.6"
+export LOCAL_INFERENCE_ENABLE_THINKING="false"
+export INFERENCE_MODEL="$LOCAL_INFERENCE_MODEL"
+
+./scripts/dev-all.sh
+```
 
 For hosted providers instead:
 
