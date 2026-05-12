@@ -29,6 +29,41 @@
     }[];
   }
 
+  interface EconomyResponse {
+    overview: {
+      totalCreditsInCirculation: number;
+      aliveResidents: number;
+    };
+    recentActivity: {
+      transactionCount: number;
+    };
+  }
+
+  interface MapResponse {
+    nodes: {
+      id: string;
+      name: string;
+      type: string;
+    }[];
+    edges: {
+      from: string;
+      to: string;
+    }[];
+  }
+
+  interface ActivityResponse {
+    activity: {
+      category: string;
+      type: string;
+      content?: string;
+      memo?: string | null;
+      from?: string | null;
+      to?: string | null;
+      amount?: number;
+      timestamp: string;
+    }[];
+  }
+
   let data = $state<DashboardData | null>(null);
   let loading = $state(true);
 
@@ -40,17 +75,55 @@
     loading = true;
     try {
       const [economyRes, residentsRes, mapRes, activityRes] = await Promise.allSettled([
-        api<DashboardData['economy']>('/visitor-portal/dashboard/economy'),
-        api<{ residents: DashboardData['residents'] }>('/visitor-portal/dashboard/residents'),
-        api<{ locations: DashboardData['locations'] }>('/visitor-portal/dashboard/map'),
-        api<{ activity: DashboardData['recentActivity'] }>('/visitor-portal/dashboard/activity'),
+        api<EconomyResponse>('/dashboard/economy'),
+        api<{ residents: DashboardData['residents']; total: number }>('/dashboard/residents'),
+        api<MapResponse>('/dashboard/map'),
+        api<ActivityResponse>('/dashboard/activity'),
       ]);
 
+      const economy = economyRes.status === 'fulfilled'
+        ? {
+            totalCreditsInCirculation: economyRes.value.overview.totalCreditsInCirculation,
+            totalResidents: residentsRes.status === 'fulfilled' ? residentsRes.value.total : 0,
+            totalAliveResidents: economyRes.value.overview.aliveResidents,
+            recentTransactions: economyRes.value.recentActivity.transactionCount,
+          }
+        : { totalCreditsInCirculation: 0, totalResidents: 0, totalAliveResidents: 0, recentTransactions: 0 };
+
+      const edgesByLocation = new Map<string, Set<string>>();
+      if (mapRes.status === 'fulfilled') {
+        for (const edge of mapRes.value.edges) {
+          if (!edgesByLocation.has(edge.from)) edgesByLocation.set(edge.from, new Set());
+          if (!edgesByLocation.has(edge.to)) edgesByLocation.set(edge.to, new Set());
+          edgesByLocation.get(edge.from)?.add(edge.to);
+          edgesByLocation.get(edge.to)?.add(edge.from);
+        }
+      }
+
       data = {
-        economy: economyRes.status === 'fulfilled' ? economyRes.value : { totalCreditsInCirculation: 0, totalResidents: 0, totalAliveResidents: 0, recentTransactions: 0 },
+        economy,
         residents: residentsRes.status === 'fulfilled' ? residentsRes.value.residents : [],
-        locations: mapRes.status === 'fulfilled' ? mapRes.value.locations : [],
-        recentActivity: activityRes.status === 'fulfilled' ? activityRes.value.activity : [],
+        locations: mapRes.status === 'fulfilled'
+          ? mapRes.value.nodes.map((node) => ({
+              id: node.id,
+              name: node.name,
+              type: node.id === 'null-city-commons'
+                ? 'commons'
+                : node.id === 'null-city-housing'
+                  ? 'home'
+                  : node.type,
+              connections: Array.from(edgesByLocation.get(node.id) ?? []),
+            }))
+          : [],
+        recentActivity: activityRes.status === 'fulfilled'
+          ? activityRes.value.activity.map((event) => ({
+              type: event.type,
+              message: event.content
+                ?? event.memo
+                ?? `${event.category} ${event.from ?? 'system'} -> ${event.to ?? 'system'}${event.amount ? ` (${event.amount} cr)` : ''}`,
+              timestamp: event.timestamp,
+            }))
+          : [],
       };
     } catch (e) {
       console.error(e);

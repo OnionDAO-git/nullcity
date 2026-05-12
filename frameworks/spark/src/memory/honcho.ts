@@ -79,4 +79,13 @@ export class HonchoMemory {
       metadata: metadata ?? {},
     });
   }
+
+  async chatAboutPeer(peerId: string, query: string, tier: "minimal" | "low" | "medium" | "high" | "max" = "minimal"): Promise<string> {
+    const response = await this.svc<{ content?: string; completion?: string; text?: string }>(
+      "POST",
+      `/peers/${peerId}/chat`,
+      { query, tier },
+    );
+    return response.content ?? response.completion ?? response.text ?? "";
+  }
 }

@@ -10,11 +10,12 @@
   }
 
   interface MySoul {
-    id: string;
+    soulId: string;
     name: string;
     status: string;
     frameworkId: string;
     queuePosition: number | null;
+    assignedTo?: string | null;
   }
 
   let frameworks = $state<Framework[]>([]);
@@ -25,8 +26,10 @@
 
   // Soul form fields
   let name = $state('');
+  let firstMemory = $state('');
   let personality = $state('');
   let aesthetic = $state('');
+  let secret = $state('');
   let goals = $state('');
   let alignment = $state('');
   let quirks = $state('');
@@ -40,8 +43,8 @@
     loading = true;
     try {
       const [fwRes, soulRes] = await Promise.all([
-        api<{ frameworks: Framework[] }>('/visitor-portal/frameworks'),
-        api<{ souls: MySoul[] }>('/visitor-portal/my-souls'),
+        api<{ frameworks: Framework[] }>('/frameworks'),
+        api<{ souls: MySoul[] }>('/souls'),
       ]);
       frameworks = fwRes.frameworks;
       mySouls = soulRes.souls;
@@ -62,22 +65,28 @@
     submitLoading = true;
     submitResult = null;
     try {
-      await api('/visitor-portal/submit-soul', {
+      await api('/souls', {
         method: 'POST',
         body: JSON.stringify({
           name: name.trim(),
+          firstMemory: firstMemory.trim(),
+          secret: secret.trim(),
           personality: personality.trim(),
           aesthetic: aesthetic.trim(),
-          goals: goals.trim(),
-          alignment: alignment.trim(),
-          quirks: quirks.trim(),
+          goalsAndAmbitions: goals.trim(),
+          moralAlignment: alignment.trim(),
+          quirksAndTraits: quirks.trim(),
+          dormantTriggers: null,
           frameworkId: selectedFramework,
+          frameworkConfig: null,
         }),
       });
       submitResult = `Soul "${name}" submitted successfully!`;
       name = '';
+      firstMemory = '';
       personality = '';
       aesthetic = '';
+      secret = '';
       goals = '';
       alignment = '';
       quirks = '';
@@ -112,28 +121,38 @@
       </label>
 
       <label class="form-field">
+        <span>First Memory</span>
+        <textarea bind:value={firstMemory} placeholder="The first thing they remember..." rows="2" required></textarea>
+      </label>
+
+      <label class="form-field">
         <span>Personality</span>
-        <textarea bind:value={personality} placeholder="Curious, empathetic, stubborn..." rows="2"></textarea>
+        <textarea bind:value={personality} placeholder="Curious, empathetic, stubborn..." rows="2" required></textarea>
       </label>
 
       <label class="form-field">
         <span>Aesthetic</span>
-        <textarea bind:value={aesthetic} placeholder="How they present themselves..." rows="2"></textarea>
+        <textarea bind:value={aesthetic} placeholder="How they present themselves..." rows="2" required></textarea>
+      </label>
+
+      <label class="form-field">
+        <span>Secret</span>
+        <textarea bind:value={secret} placeholder="Something private that shapes them..." rows="2" required></textarea>
       </label>
 
       <label class="form-field">
         <span>Goals</span>
-        <textarea bind:value={goals} placeholder="What drives them..." rows="2"></textarea>
+        <textarea bind:value={goals} placeholder="What drives them..." rows="2" required></textarea>
       </label>
 
       <label class="form-field">
         <span>Alignment</span>
-        <input type="text" bind:value={alignment} placeholder="Chaotic good, lawful neutral..." />
+        <input type="text" bind:value={alignment} placeholder="Chaotic good, lawful neutral..." required />
       </label>
 
       <label class="form-field">
         <span>Quirks</span>
-        <input type="text" bind:value={quirks} placeholder="Speaks in metaphors, collects data..." />
+        <input type="text" bind:value={quirks} placeholder="Speaks in metaphors, collects data..." required />
       </label>
 
       <label class="form-field">
@@ -151,7 +170,11 @@
         </div>
       {/if}
 
-      <button type="submit" class="submit-btn" disabled={submitLoading || !name.trim()}>
+      <button
+        type="submit"
+        class="submit-btn"
+        disabled={submitLoading || !name.trim() || !firstMemory.trim() || !personality.trim() || !aesthetic.trim() || !secret.trim() || !goals.trim() || !alignment.trim() || !quirks.trim()}
+      >
         {submitLoading ? 'Submitting...' : 'Submit Soul'}
       </button>
     </form>
@@ -161,11 +184,11 @@
       <div class="my-souls">
         <div class="section-label">Your Souls</div>
         <div class="soul-list">
-          {#each mySouls as soul (soul.id)}
+          {#each mySouls as soul (soul.soulId)}
             <div class="soul-card">
               <div class="soul-name">{soul.name}</div>
               <div class="soul-meta">
-                <span class="soul-status" class:soul-status--queued={soul.status === 'queued'} class:soul-status--active={soul.status === 'active'}>
+                <span class="soul-status" class:soul-status--queued={soul.status === 'queued'} class:soul-status--active={soul.status === 'born'}>
                   {soul.status}
                 </span>
                 {#if soul.queuePosition !== null}

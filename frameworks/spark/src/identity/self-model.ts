@@ -2,6 +2,7 @@
 
 export interface SelfModel {
   name: string;
+  firstMemory: string;
   aesthetic: string;
   personality: string;
   goals: string;
@@ -13,6 +14,7 @@ export interface SelfModel {
 
 export function createSelfModel(soul: {
   name: string;
+  firstMemory: string;
   aesthetic: string;
   personality: string;
   goals: string;

@@ -24,6 +24,7 @@ export interface ResidentDiedEvent {
 export interface ResidentMovedEvent {
   type: "resident.moved";
   residentId: ResidentId;
+  name?: string;
   from: string;
   to: string;
   timestamp: string;
@@ -146,6 +147,7 @@ export interface CaddrMessageEvent {
 export interface VisitorMovedEvent {
   type: "visitor.moved";
   visitorId: VisitorId;
+  name?: string;
   from: string;
   to: string;
   timestamp: string;

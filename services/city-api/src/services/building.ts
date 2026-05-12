@@ -304,6 +304,11 @@ export async function deploy(params: {
       });
     }
 
+    // Keep the resident navigation graph in sync after deployment. addConnection
+    // updates this process incrementally, and loadGraph protects dev/demo flows
+    // where existing connections may have changed while the API was running.
+    await geographyService.loadGraph();
+
     // Remove workshop from memory
     workshops.delete(params.workshopId);
 

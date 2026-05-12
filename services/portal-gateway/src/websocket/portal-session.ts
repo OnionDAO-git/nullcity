@@ -72,7 +72,9 @@ export type ClientMessage =
 
 export interface RoomMessageEvent {
   type: "room_message";
+  messageId?: string;
   from: string;
+  fromName?: string;
   content: string;
   timestamp: string;
 }
@@ -81,12 +83,44 @@ export interface ResidentEnteredEvent {
   type: "resident_entered";
   residentId: string;
   name: string;
+  from?: string;
+  fromName?: string;
+  to?: string;
+  toName?: string;
+  timestamp?: string;
 }
 
 export interface ResidentLeftEvent {
   type: "resident_left";
   residentId: string;
   name: string;
+  from?: string;
+  fromName?: string;
+  to?: string;
+  toName?: string;
+  timestamp?: string;
+}
+
+export interface VisitorEnteredEvent {
+  type: "visitor_entered";
+  visitorId: string;
+  name: string;
+  from?: string;
+  fromName?: string;
+  to?: string;
+  toName?: string;
+  timestamp?: string;
+}
+
+export interface VisitorLeftEvent {
+  type: "visitor_left";
+  visitorId: string;
+  name: string;
+  from?: string;
+  fromName?: string;
+  to?: string;
+  toName?: string;
+  timestamp?: string;
 }
 
 export interface PrintRequestEvent {
@@ -118,6 +152,8 @@ export type ServerMessage =
   | RoomMessageEvent
   | ResidentEnteredEvent
   | ResidentLeftEvent
+  | VisitorEnteredEvent
+  | VisitorLeftEvent
   | PrintRequestEvent
   | ActivityUpdateEvent
   | ErrorEvent
@@ -231,10 +267,11 @@ async function handleVisitorAuth(ws: ServerWebSocket<PortalSessionData>, msg: Vi
     portalId: `visitor-${visitor.id}`,
     type: "visitor",
     visitorId: visitor.id,
+    currentLocation: visitor.currentLocation,
     authenticatedAt: new Date().toISOString(),
   };
 
-  addVisitorConnection(visitor.id, ws);
+  addVisitorConnection(visitor.id, ws, visitor.currentLocation);
 
   const response: AuthenticatedEvent = {
     type: "authenticated",
@@ -287,6 +324,7 @@ function handlePortalBroadcast(
 
   const roomMessage: RoomMessageEvent = {
     type: "room_message",
+    messageId: `portal-${Date.now()}`,
     from: `[Portal: ${portal.station.name}]`,
     content: msg.content,
     timestamp: new Date().toISOString(),

@@ -5,9 +5,11 @@
 
 import type { EventBus } from "@worldbox/events";
 import { SUBJECTS } from "@worldbox/events";
+import { eq } from "drizzle-orm";
 import type {
   NullCityEvent,
   ResidentMovedEvent,
+  VisitorMovedEvent,
   MessageBroadcastEvent,
   MessageDirectEvent,
   ResidentBornEvent,
@@ -26,20 +28,68 @@ import {
   getConnectedPortals,
   getDashboardConnections,
   getVisitorConnection,
+  getVisitorConnectionsAtLocation,
+  updateVisitorConnectionLocation,
   type PortalSessionData,
 } from "../services/portal.js";
 import type {
   RoomMessageEvent,
   ResidentEnteredEvent,
   ResidentLeftEvent,
+  VisitorEnteredEvent,
+  VisitorLeftEvent,
   ActivityUpdateEvent,
   ServerMessage,
 } from "./portal-session.js";
+
+async function messageSenderDisplayName(senderId: string): Promise<string> {
+  const { senderDisplayName } = await import("../services/display-name.js");
+  return senderDisplayName(senderId);
+}
+
+async function locationDisplayName(locationId: string): Promise<string> {
+  if (locationId === "null-city-commons") return "The Commons";
+  if (locationId === "null-city-housing") return "Housing District";
+
+  const { db, deployedPods, residents } = await import("@worldbox/db");
+
+  if (locationId.startsWith("null-city-housing/")) {
+    const residentId = locationId.slice("null-city-housing/".length);
+    const [resident] = await db
+      .select({ name: residents.name })
+      .from(residents)
+      .where(eq(residents.id, residentId))
+      .limit(1);
+    return resident ? `${resident.name}'s Home` : locationId;
+  }
+
+  const [pod] = await db
+    .select({ name: deployedPods.name, description: deployedPods.description })
+    .from(deployedPods)
+    .where(eq(deployedPods.id, locationId))
+    .limit(1);
+
+  return pod ? podDisplayName(pod.name, pod.description) : locationId;
+}
+
+function podDisplayName(name: string, description: string): string {
+  const firstSentence = description.split(".")[0]?.trim();
+  if (firstSentence && firstSentence.length <= 80 && !firstSentence.includes("-")) {
+    return firstSentence;
+  }
+
+  return name
+    .split("-")
+    .filter(Boolean)
+    .map((part) => part[0]?.toUpperCase() + part.slice(1))
+    .join(" ");
+}
 
 // ─── Broadcast Helpers ───
 
 export function broadcastToLocation(locationId: string, message: ServerMessage): void {
   const portals = getPortalsAtLocation(locationId);
+  const visitors = getVisitorConnectionsAtLocation(locationId);
   const payload = JSON.stringify(message);
 
   for (const portal of portals) {
@@ -47,6 +97,14 @@ export function broadcastToLocation(locationId: string, message: ServerMessage):
       portal.ws.send(payload);
     } catch (err) {
       console.error(`[events] Error sending to portal ${portal.station.id}:`, err);
+    }
+  }
+
+  for (const ws of visitors) {
+    try {
+      ws.send(payload);
+    } catch (err) {
+      console.error(`[events] Error sending to visitor ${ws.data.visitorId}:`, err);
     }
   }
 }
@@ -93,12 +151,22 @@ function sendToVisitor(visitorId: string, message: ServerMessage): void {
 
 // ─── Event Handlers ───
 
-function handleResidentMoved(event: ResidentMovedEvent): void {
+async function handleResidentMoved(event: ResidentMovedEvent): Promise<void> {
+  const [fromName, toName] = await Promise.all([
+    locationDisplayName(event.from),
+    locationDisplayName(event.to),
+  ]);
+
   // Notify the location the resident left
   const leftMsg: ResidentLeftEvent = {
     type: "resident_left",
     residentId: event.residentId,
-    name: event.residentId, // name lookup would require DB query; use ID as fallback
+    name: event.name ?? event.residentId,
+    from: event.from,
+    fromName,
+    to: event.to,
+    toName,
+    timestamp: event.timestamp,
   };
   broadcastToLocation(event.from, leftMsg);
 
@@ -106,7 +174,12 @@ function handleResidentMoved(event: ResidentMovedEvent): void {
   const enteredMsg: ResidentEnteredEvent = {
     type: "resident_entered",
     residentId: event.residentId,
-    name: event.residentId,
+    name: event.name ?? event.residentId,
+    from: event.from,
+    fromName,
+    to: event.to,
+    toName,
+    timestamp: event.timestamp,
   };
   broadcastToLocation(event.to, enteredMsg);
 
@@ -117,10 +190,49 @@ function handleResidentMoved(event: ResidentMovedEvent): void {
   });
 }
 
-function handleMessageBroadcast(event: MessageBroadcastEvent): void {
+async function handleVisitorMoved(event: VisitorMovedEvent): Promise<void> {
+  const [fromName, toName] = await Promise.all([
+    locationDisplayName(event.from),
+    locationDisplayName(event.to),
+  ]);
+
+  const leftMsg: VisitorLeftEvent = {
+    type: "visitor_left",
+    visitorId: event.visitorId,
+    name: event.name ?? event.visitorId,
+    from: event.from,
+    fromName,
+    to: event.to,
+    toName,
+    timestamp: event.timestamp,
+  };
+  broadcastToLocation(event.from, leftMsg);
+  updateVisitorConnectionLocation(event.visitorId, event.to);
+
+  const enteredMsg: VisitorEnteredEvent = {
+    type: "visitor_entered",
+    visitorId: event.visitorId,
+    name: event.name ?? event.visitorId,
+    from: event.from,
+    fromName,
+    to: event.to,
+    toName,
+    timestamp: event.timestamp,
+  };
+  broadcastToLocation(event.to, enteredMsg);
+
+  broadcastToDashboards({
+    type: "activity_update",
+    event,
+  });
+}
+
+async function handleMessageBroadcast(event: MessageBroadcastEvent): Promise<void> {
   const roomMsg: RoomMessageEvent = {
     type: "room_message",
+    messageId: event.messageId,
     from: event.from,
+    fromName: await messageSenderDisplayName(event.from),
     content: event.content,
     timestamp: event.timestamp,
   };
@@ -133,12 +245,13 @@ function handleMessageBroadcast(event: MessageBroadcastEvent): void {
   });
 }
 
-function handleMessageDirect(event: MessageDirectEvent): void {
+async function handleMessageDirect(event: MessageDirectEvent): Promise<void> {
   // If the recipient is a visitor, forward to them
   if (event.to.startsWith("visitor-")) {
     sendToVisitor(event.to, {
       type: "room_message",
       from: event.from,
+      fromName: await messageSenderDisplayName(event.from),
       content: event.content,
       timestamp: event.timestamp,
     });
@@ -166,16 +279,19 @@ export async function initEventForwarding(eventBus: EventBus): Promise<void> {
   // The NATS stream is configured with "city.>" subjects
   await eventBus.subscribe<NullCityEvent>(
     "city.>",
-    (event) => {
+    async (event) => {
       switch (event.type) {
         case "resident.moved":
-          handleResidentMoved(event as ResidentMovedEvent);
+          await handleResidentMoved(event as ResidentMovedEvent);
+          break;
+        case "visitor.moved":
+          await handleVisitorMoved(event as VisitorMovedEvent);
           break;
         case "message.broadcast":
-          handleMessageBroadcast(event as MessageBroadcastEvent);
+          await handleMessageBroadcast(event as MessageBroadcastEvent);
           break;
         case "message.direct":
-          handleMessageDirect(event as MessageDirectEvent);
+          await handleMessageDirect(event as MessageDirectEvent);
           break;
 
         // All other events get forwarded to dashboards

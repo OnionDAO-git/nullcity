@@ -13,6 +13,27 @@ import * as economyService from "../services/economy.js";
 const mesh = new Hono();
 
 /**
+ * GET /v1/mesh/messages
+ * Return recent visible messages for the resident's current room.
+ */
+mesh.get("/messages", async (c) => {
+  const resident = c.get("resident") as ResidentRecord;
+  const limit = Math.min(Number(c.req.query("limit") ?? 50), 200);
+
+  const result = await meshService.getMessagesForResident(
+    resident.id,
+    resident.currentLocation,
+    limit
+  );
+
+  const allMessages = [...result.meshMessages, ...result.directMessages]
+    .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))
+    .slice(0, limit);
+
+  return c.json({ messages: allMessages });
+});
+
+/**
  * POST /v1/mesh/broadcast
  * Broadcast a message to all residents at the same location.
  * Free. Location-gated (must be somewhere, obviously).

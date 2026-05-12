@@ -1,6 +1,7 @@
 // ─── WebSocket Store (Svelte 5 runes) ───
 
 import { locationStore } from './location.svelte';
+import { normalizePresenceSocketMessage, normalizeRoomSocketMessage } from './location-response';
 
 type WsStatus = 'disconnected' | 'connecting' | 'connected';
 
@@ -62,31 +63,22 @@ function createWebSocketStore() {
 
   function handleMessage(msg: WsMessage) {
     switch (msg.type) {
+      case 'room_message':
       case 'chat':
-        locationStore.addMessage({
-          id: crypto.randomUUID(),
-          from: msg.from as string,
-          fromType: msg.fromType as 'resident' | 'visitor',
-          content: msg.content as string,
-          timestamp: msg.timestamp as string ?? new Date().toISOString(),
-        });
+        locationStore.addMessage(normalizeRoomSocketMessage(msg));
         break;
 
       case 'whisper':
-        locationStore.addMessage({
-          id: crypto.randomUUID(),
-          from: msg.from as string,
-          fromType: msg.fromType as 'resident' | 'visitor',
-          content: msg.content as string,
-          timestamp: msg.timestamp as string ?? new Date().toISOString(),
-          isWhisper: true,
-        });
+        locationStore.addMessage(normalizeRoomSocketMessage({ ...msg, isWhisper: true }));
         break;
 
       case 'resident_entered':
       case 'resident_left':
+      case 'visitor_entered':
+      case 'visitor_left':
+        locationStore.addMessage(normalizePresenceSocketMessage(msg));
         // Refresh location data to get updated resident list
-        locationStore.explore();
+        locationStore.refreshLocation().catch(console.error);
         break;
 
       case 'location_update':

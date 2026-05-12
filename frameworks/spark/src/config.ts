@@ -16,6 +16,7 @@ export const CONFIG = {
 
   // Tuning
   TICK_INTERVAL_MS: parseInt(process.env.TICK_INTERVAL_MS ?? "10000", 10),
+  INFERENCE_MODEL: process.env.INFERENCE_MODEL ?? "gpt-4o-mini",
 } as const;
 
 export function validateConfig(): void {

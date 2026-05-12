@@ -16,11 +16,17 @@
     <div class="feed-empty">No messages yet. Say something.</div>
   {:else}
     {#each locationStore.messages as msg (msg.id)}
-      <div class="msg" class:msg--whisper={msg.isWhisper} class:msg--visitor={msg.fromType === 'visitor'}>
-        <span class="msg-from">{msg.from}</span>
-        {#if msg.isWhisper}<span class="msg-whisper-tag">whisper</span>{/if}
-        <span class="msg-text">{msg.content}</span>
-      </div>
+      {#if msg.fromType === 'system'}
+        <div class="msg msg--system">
+          <span class="msg-text">{msg.content}</span>
+        </div>
+      {:else}
+        <div class="msg" class:msg--whisper={msg.isWhisper} class:msg--visitor={msg.fromType === 'visitor'}>
+          <span class="msg-from">{msg.from}</span>
+          {#if msg.isWhisper}<span class="msg-whisper-tag">whisper</span>{/if}
+          <span class="msg-text">{msg.content}</span>
+        </div>
+      {/if}
     {/each}
   {/if}
 </div>
@@ -57,6 +63,19 @@
 
   .msg--visitor .msg-from {
     color: var(--s-teal);
+  }
+
+  .msg--system {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--chalk-4);
+    font-style: italic;
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+
+  .msg--system .msg-text {
+    color: var(--chalk-4);
   }
 
   .msg-from {

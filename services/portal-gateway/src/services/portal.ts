@@ -40,6 +40,7 @@ export interface PortalSessionData {
   portalId: string;
   type: "portal" | "dashboard" | "visitor";
   visitorId?: string;
+  currentLocation?: string;
   authenticatedAt: string;
 }
 
@@ -186,8 +187,12 @@ const visitorConnections = new Map<string, ServerWebSocket<PortalSessionData>>()
 
 export function addVisitorConnection(
   visitorId: string,
-  ws: ServerWebSocket<PortalSessionData>
+  ws: ServerWebSocket<PortalSessionData>,
+  currentLocation?: string
 ): void {
+  if (currentLocation) {
+    ws.data.currentLocation = currentLocation;
+  }
   visitorConnections.set(visitorId, ws);
 }
 
@@ -199,4 +204,22 @@ export function getVisitorConnection(
   visitorId: string
 ): ServerWebSocket<PortalSessionData> | undefined {
   return visitorConnections.get(visitorId);
+}
+
+export function getVisitorConnectionsAtLocation(
+  locationId: string
+): ServerWebSocket<PortalSessionData>[] {
+  return Array.from(visitorConnections.values()).filter(
+    (ws) => ws.data.type === "visitor" && ws.data.currentLocation === locationId
+  );
+}
+
+export function updateVisitorConnectionLocation(
+  visitorId: string,
+  locationId: string
+): void {
+  const ws = visitorConnections.get(visitorId);
+  if (ws) {
+    ws.data.currentLocation = locationId;
+  }
 }

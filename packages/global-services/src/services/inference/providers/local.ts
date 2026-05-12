@@ -1,10 +1,47 @@
 import type { Provider, ChatMessage, InferenceOptions, ProviderResponse } from "./index.js";
 
-const LOCAL_API_URL = process.env.LOCAL_INFERENCE_URL ?? "http://localhost:8080/v1/chat/completions";
+const DEFAULT_LOCAL_MODEL = "hermes-4.3-36b@q8_0";
+const DEFAULT_LOCAL_API_URL = "http://localhost:8080/v1/chat/completions";
+
+function getConfiguredLocalModel(): string {
+  const localModel = process.env.LOCAL_INFERENCE_MODEL?.trim();
+  if (localModel) return localModel;
+
+  const inferenceModel = process.env.INFERENCE_MODEL?.trim();
+  if (process.env.LOCAL_INFERENCE_URL && inferenceModel) return inferenceModel;
+
+  return DEFAULT_LOCAL_MODEL;
+}
+
+function getLocalProviderModels(): string[] {
+  const configured = getConfiguredLocalModel();
+  if (configured === DEFAULT_LOCAL_MODEL) return [DEFAULT_LOCAL_MODEL];
+  return [configured, DEFAULT_LOCAL_MODEL];
+}
+
+export function normalizeLocalInferenceUrl(url: string): string {
+  const trimmed = url.trim().replace(/\/+$/, "");
+  if (!trimmed) return DEFAULT_LOCAL_API_URL;
+  if (trimmed.endsWith("/v1/chat/completions")) return trimmed;
+  if (trimmed.endsWith("/chat/completions")) return trimmed;
+  if (trimmed.endsWith("/v1")) return `${trimmed}/chat/completions`;
+  return `${trimmed}/v1/chat/completions`;
+}
+
+function getLocalApiUrl(): string {
+  return normalizeLocalInferenceUrl(process.env.LOCAL_INFERENCE_URL ?? DEFAULT_LOCAL_API_URL);
+}
+
+function getLocalThinkingEnabled(): boolean {
+  const configured = process.env.LOCAL_INFERENCE_ENABLE_THINKING?.trim().toLowerCase();
+  if (!configured) return false;
+
+  return ["1", "true", "yes", "on"].includes(configured);
+}
 
 export const localProvider: Provider = {
   name: "local",
-  models: ["hermes-4.3-36b@q8_0"],
+  models: getLocalProviderModels(),
 
   async complete(
     model: string,
@@ -19,6 +56,9 @@ export const localProvider: Provider = {
     const body: Record<string, unknown> = {
       model,
       messages: apiMessages,
+      chat_template_kwargs: {
+        enable_thinking: getLocalThinkingEnabled(),
+      },
     };
 
     if (options?.maxTokens !== undefined) {
@@ -33,7 +73,12 @@ export const localProvider: Provider = {
       body.stop = options.stopSequences;
     }
 
-    const response = await fetch(LOCAL_API_URL, {
+    const reasoningEffort = process.env.LOCAL_REASONING_EFFORT?.trim();
+    if (reasoningEffort) {
+      body.reasoning_effort = reasoningEffort;
+    }
+
+    const response = await fetch(getLocalApiUrl(), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

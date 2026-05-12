@@ -33,6 +33,8 @@ import {
   updateVisitorLocation,
   type VisitorProfile,
 } from "../services/visitor.js";
+import { updateVisitorConnectionLocation } from "../services/portal.js";
+import { senderDisplayNames } from "../services/display-name.js";
 
 export const visitorPortalRoutes = new Hono();
 
@@ -112,7 +114,7 @@ async function getLocationInfo(location: string) {
     .limit(1);
 
   if (pod) {
-    return { name: pod.name, description: pod.description };
+    return { name: podDisplayName(pod.name, pod.description), description: pod.description };
   }
 
   // Built-in locations
@@ -121,6 +123,19 @@ async function getLocationInfo(location: string) {
   }
 
   return { name: location, description: "" };
+}
+
+function podDisplayName(name: string, description: string): string {
+  const firstSentence = description.split(".")[0]?.trim();
+  if (firstSentence && firstSentence.length <= 80 && !firstSentence.includes("-")) {
+    return firstSentence;
+  }
+
+  return name
+    .split("-")
+    .filter(Boolean)
+    .map((part) => part[0]?.toUpperCase() + part.slice(1))
+    .join(" ");
 }
 
 // ─── Schemas ───
@@ -230,10 +245,12 @@ visitorPortalRoutes.post("/location/move", async (c) => {
   if (exitId === "commons") {
     const oldLocation = visitor.currentLocation;
     await updateVisitorLocation(visitor.id, "null-city-commons");
+    updateVisitorConnectionLocation(visitor.id, "null-city-commons");
 
     const event: VisitorMovedEvent = {
       type: "visitor.moved",
       visitorId: visitor.id,
+      name: visitor.displayName,
       from: oldLocation,
       to: "null-city-commons",
       timestamp: new Date().toISOString(),
@@ -282,10 +299,12 @@ visitorPortalRoutes.post("/location/move", async (c) => {
   }
 
   await updateVisitorLocation(visitor.id, destination);
+  updateVisitorConnectionLocation(visitor.id, destination);
 
   const event: VisitorMovedEvent = {
     type: "visitor.moved",
     visitorId: visitor.id,
+    name: visitor.displayName,
     from: currentLocation,
     to: destination,
     timestamp: new Date().toISOString(),
@@ -313,6 +332,7 @@ visitorPortalRoutes.get("/room/chat", async (c) => {
     .orderBy(desc(messages.timestamp))
     .limit(limit)
     .offset(offset);
+  const fromNames = await senderDisplayNames(rows.map((r) => r.fromId));
 
   return c.json({
     location: visitor.currentLocation,
@@ -320,6 +340,7 @@ visitorPortalRoutes.get("/room/chat", async (c) => {
       id: r.id,
       type: r.type,
       from: r.fromId,
+      fromName: fromNames.get(r.fromId) ?? r.fromId,
       content: r.content,
       timestamp: r.timestamp.toISOString(),
     })),
